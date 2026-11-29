@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  start-freshtomato-react.sh
+#  start-ft-react.sh
 #
 #  Installs and launches the FreshTomato-React development server.
+#
+#  On npm 11.16+ dependency install scripts must be approved (package.json
+#  "allowScripts"). The launcher lists pending approvals, approves the ones
+#  this project is known to need, asks about anything else, and rebuilds the
+#  approved packages so their scripts run.
 #
 #  Two sources are supported:
 #    • Repository  – run from inside a clone of iant89/FreshTomato-React
@@ -24,6 +29,9 @@ readonly PROJECT_NAME="FreshTomato-React"
 readonly PACKAGE_NAME="freshtomato-react"
 readonly MIN_NODE_MAJOR=18
 readonly DEFAULT_ROUTER_URL="http://10.251.1.1"
+# Dependencies whose install scripts this project needs (esbuild ships Vite's native binary;
+# fsevents is the macOS file watcher). Anything else is asked about, never approved silently.
+readonly KNOWN_SCRIPT_PACKAGES=(esbuild fsevents)
 
 # ---- Defaults (overridable via environment or flags) ------------------------
 DOWNLOADS_DIR="${DOWNLOADS_DIR:-$HOME/Downloads}"
@@ -34,6 +42,7 @@ SOURCE_MODE="auto"        # auto | repo | zip
 SKIP_INSTALL=false
 KEEP_EXISTING=false
 CHECK_ROUTER=true
+APPROVE_ALL_SCRIPTS=false
 HOST_FLAG=""
 
 # ---- Output -----------------------------------------------------------------
@@ -45,7 +54,7 @@ else
 fi
 
 STEP=0
-readonly TOTAL_STEPS=5
+readonly TOTAL_STEPS=6
 
 banner() {
   printf '\n%s%s%s %s\n' "$C_BOLD" "$PROJECT_NAME" "$C_RESET" "${C_DIM}· development launcher${C_RESET}"
@@ -91,6 +100,9 @@ ${C_BOLD}Server${C_RESET}
       --host              Listen on all interfaces (open the UI from other devices)
       --no-router-check   Skip the router reachability check
       --skip-install      Don't run npm install / npm ci
+      --approve-all-scripts
+                          Approve every pending dependency install script without asking
+                          (default: approve known packages, ask about the rest)
 
 ${C_BOLD}Other${C_RESET}
   -h, --help              Show this help and exit
@@ -105,6 +117,7 @@ ${C_BOLD}Examples${C_RESET}
 
 ${C_BOLD}Exit codes${C_RESET}
   0 success · 2 bad arguments · 3 missing dependency · 4 source not found · 5 install failed
+  6 script approval failed
 EOF
 }
 
@@ -121,6 +134,7 @@ parse_args() {
       --host)            HOST_FLAG="--host"; shift ;;
       --no-router-check) CHECK_ROUTER=false; shift ;;
       --skip-install)    SKIP_INSTALL=true; shift ;;
+      --approve-all-scripts) APPROVE_ALL_SCRIPTS=true; shift ;;
       -h|--help)         usage; exit 0 ;;
       -*)                fail 2 "Unknown option: $1 (see --help)" ;;
       *)                 ZIP_FILE="$1"; SOURCE_MODE="zip"; shift ;;
@@ -232,6 +246,94 @@ install_dependencies() {
   ok "Dependencies installed in $((SECONDS - started))s"
 }
 
+# Prints one package name per line from `npm install-scripts ls` / `approve-scripts
+# --allow-scripts-pending` output. Accepts JSON (array, or object keyed by package) or text.
+parse_pending() {
+  node -e '
+    const raw = require("fs").readFileSync(0, "utf8");
+    const names = new Set();
+    const strip = (s) => String(s).trim().replace(/^(@[^/@\s]+\/[^@\s]+|[^@\s]+)@.*$/, "$1");
+    const add = (s) => { const n = strip(s); if (/^(@[a-z0-9._~-]+\/)?[a-z0-9._~-]+$/i.test(n)) names.add(n); };
+    const walk = (v) => {
+      if (Array.isArray(v)) return v.forEach(walk);
+      if (typeof v === "string") return add(v);
+      if (v && typeof v === "object") {
+        const n = v.name ?? v.pkg ?? v.package;
+        if (n) return add(n);
+        Object.entries(v).forEach(([k, x]) => (x && typeof x === "object" ? walk({ name: k, ...x }) : add(k)));
+      }
+    };
+    try { walk(JSON.parse(raw)); }
+    catch {
+      for (const m of raw.matchAll(/(?:^|[\s"`(])((?:@[a-z0-9._~-]+\/)?[a-z0-9._~-]+)@\d[^\s,)"`]*/gim)) add(m[1]);
+    }
+    process.stdout.write([...names].join("\n"));
+  '
+}
+
+approve_install_scripts() {
+  step "Reviewing dependency install scripts"
+  cd "$PROJECT_DIR"
+  if $SKIP_INSTALL; then info "Skipped (--skip-install)"; return; fi
+
+  # Find a supported command: newer npm has `install-scripts`, 11.16+ has `approve-scripts`
+  local list_cmd="" approve_cmd="" out="" rc=0
+  for pair in "install-scripts ls|install-scripts approve" "approve-scripts --allow-scripts-pending|approve-scripts"; do
+    rc=0
+    # shellcheck disable=SC2086
+    out="$(npm ${pair%%|*} --json 2>&1)" || rc=$?
+    if grep -qiE 'unknown command|not a npm command|unknown cli config|usage: npm <command>' <<<"$out"; then continue; fi
+    list_cmd="${pair%%|*}"; approve_cmd="${pair##*|}"
+    break
+  done
+  if [[ -z "$list_cmd" ]]; then
+    ok "npm $(npm --version) runs dependency install scripts without approval; nothing to do"
+    return
+  fi
+  if (( rc != 0 )); then
+    warn "Couldn't read pending approvals (npm $list_cmd exited $rc); continuing."
+    return
+  fi
+
+  local pending=()
+  mapfile -t pending < <(parse_pending <<<"$out" | sed '/^$/d')
+  if [[ ${#pending[@]} -eq 0 ]]; then
+    ok "No install scripts waiting for approval"
+    return
+  fi
+  info "${#pending[@]} package(s) have install scripts waiting for approval: ${pending[*]}"
+
+  local pkg approve=() skipped=() known
+  for pkg in "${pending[@]}"; do
+    known=false
+    for k in "${KNOWN_SCRIPT_PACKAGES[@]}"; do [[ "$pkg" == "$k" ]] && known=true; done
+    if $known || $APPROVE_ALL_SCRIPTS; then
+      approve+=("$pkg")
+    elif [[ -t 0 ]]; then
+      local reply=""
+      read -r -p "      ? Allow install scripts for ${C_BOLD}${pkg}${C_RESET}? Review it on npmjs.com first. [y/N] " reply || true
+      [[ "$reply" =~ ^[Yy]([Ee][Ss])?$ ]] && approve+=("$pkg") || skipped+=("$pkg")
+    else
+      skipped+=("$pkg")
+    fi
+  done
+
+  if [[ ${#approve[@]} -gt 0 ]]; then
+    info "${C_DIM}\$ npm $approve_cmd ${approve[*]}${C_RESET}"
+    # shellcheck disable=SC2086
+    npm $approve_cmd "${approve[@]}" --loglevel=error >/dev/null \
+      || fail 6 "npm $approve_cmd failed for: ${approve[*]}. Approve them yourself with: npm $approve_cmd <package>"
+    ok "Approved: ${approve[*]} (saved to allowScripts in package.json)"
+    info "${C_DIM}\$ npm rebuild ${approve[*]}${C_RESET}"
+    npm rebuild "${approve[@]}" --loglevel=error >/dev/null \
+      || fail 6 "npm rebuild failed for: ${approve[*]}."
+    ok "Install scripts ran for: ${approve[*]}"
+  fi
+  if [[ ${#skipped[@]} -gt 0 ]]; then
+    warn "Not approved: ${skipped[*]}. If something breaks, review and run: npm $approve_cmd ${skipped[*]} && npm rebuild ${skipped[*]}"
+  fi
+}
+
 check_router() {
   step "Checking router"
   detail "Proxy target" "$ROUTER_URL"
@@ -265,6 +367,7 @@ main() {
   check_requirements
   resolve_source
   install_dependencies
+  approve_install_scripts
   check_router
   start_server
 }
