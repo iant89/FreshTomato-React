@@ -1,0 +1,23 @@
+FreshTomato-React — build 2.6.4 (2026-11-29 15:14 EST)
+
+Includes:
+- Diagnostics → NVRAM tool (nvram show, parsed + console)
+- shell.cgi reply decoding (cmdresult = '...') + connect-time probe
+- NVRAM safety registry, read-back verification, _commit=0
+- R6400 fixes: wan_ppp_*, wan_dns_auto, no band steering, empty rrule slots, driver channel list
+- Vite proxy default target http://10.251.1.1
+- vite ^5.4.10 + @vitejs/plugin-react ^4.3.3
+- 2.3.1: simpler status command (uptime/CPU/memory/WAN); unreadable status now shows the raw reply instead of zeros; LAN loaded on connect
+- 2.3.2: status split into short commands (R6400 shell.cgi returns empty for long scripts); all shell commands capped at 280 chars; backup via nvram show + nvram get; long NVRAM values written in pieces
+- 2.3.3: radio temperatures via wl phy_tempsense (raw/2+20, matches FreshTomato status page) with band labels and °F; CPU temp when exposed
+- 2.3.4: CPU temperature from /proc/dmu/temperature in text or tenths-of-a-degree format
+- 2.3.5: temperatures from FreshTomato status-data.jsx (cputemp + wlsense, same numbers as Status > Overview); shell sensors as fallback
+- 2.4.0: Ethernet port link states with WAN/LAN roles (Network); WAN uptime, DHCP lease and DNS in use (Internet); live channel/width/rate/noise/interference per radio (Wi-Fi); processor and CFE version (System)
+- 2.5.0: Wi-Fi → Spectrum Analyzer (/wifi/analyzer): live wl scan spectrum chart, 2.4/5 GHz channel-quality bar rows with best channels lit, adjustable interval, switch-to-best via the validated uncommitted path
+- 2.5.1: analyzer channel bars sit directly under the spectrum chart on the same frequency scale and width; chart + bars centered; non-overlapping network labels
+- 2.5.2: analyzer bars back to full size (slightly narrower), centered; per-bar animation: big jumps fast-start/quick-settle, small changes ease in-out
+- 2.6.0: analyzer modes (2.4 only / 5 only / both); each band gets its own chart + bars; sortable network table (last seen, colour, SSID, BSSID, RSSI, SNR, quality, ctrl/centre channel, security, protocols); scan parser reads SNR, security and 802.11 protocols
+- 2.6.1: channel bars sit directly under each chart's channel labels (same scale); labels light up with the bars (best = glowing green pill, good = green, current = blue ring); hovering a bar highlights its label and shades its channel width on the chart
+- 2.6.2: shorter channel bars; axis numbers coloured like their bars (no pills); channels the driver doesn't allow at the current width/country shown as dimmed n/a stubs with a reason
+- 2.6.3: every channel on the axis has a bar (disabled n/a when unavailable); axis includes any extra channel the driver reports (e.g. 14, 169–177) and the chart range stretches to fit
+- 2.6.4: the single ideal channel pulses (bar, ring and axis number) and is tagged IDEAL; recommendation uses the same pick. Bar heights are raw spectrum occupancy only (channels in the same 40/80 MHz block share a height)

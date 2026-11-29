@@ -1,0 +1,56 @@
+import type { FreshTomatoClient } from './freshtomato-client';
+
+/**
+ * The subset of FreshTomatoClient the UI depends on. The live client satisfies it
+ * structurally, and the simulator implements it explicitly, so both stay in sync
+ * with the real library's signatures.
+ */
+export type RouterApi = Pick<
+  FreshTomatoClient,
+  | 'discoverHttpId'
+  | 'runShell'
+  | 'probeShell'
+  | 'commitNvram'
+  | 'listDevices'
+  | 'isDeviceBlocked'
+  | 'blockDevice'
+  | 'unblockDevice'
+  | 'setInternetAccess'
+  | 'wakeOnLan'
+  | 'listAccessRules'
+  | 'toggleAccessRule'
+  | 'deleteAccessRule'
+  | 'saveAccessRule'
+  | 'listRadios'
+  | 'setAllRadios'
+  | 'toggleAllRadios'
+  | 'setRadio'
+  | 'setRadioMode'
+  | 'setRadioConfig'
+  | 'configureWirelessRepeater'
+  | 'scanWifi'
+  | 'scanSpectrum'
+  | 'getChannelOptions'
+  | 'listWirelessClients'
+  | 'getBandSteering'
+  | 'setBandSteering'
+  | 'backupNvram'
+  | 'exportNvram'
+  | 'nvramKeysPresent'
+  | 'restoreNvram'
+  | 'getSystemSnapshot'
+  | 'getRouterInfo'
+  | 'getLanConfig'
+  | 'setLanConfig'
+  | 'setWanConfig'
+  | 'restartService'
+  | 'reboot'
+  | 'ping'
+  | 'dnsLookup'
+  | 'traceroute'
+  | 'getArpTable'
+  | 'getNvramShow'
+  | 'getPortLayoutNvram'
+  | 'getInterfaces'
+  | 'getConnectionStatus'
+>;
