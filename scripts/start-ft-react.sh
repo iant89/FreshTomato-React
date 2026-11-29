@@ -91,7 +91,7 @@ ${C_BOLD}Description${C_RESET}
 ${C_BOLD}Source${C_RESET}
   -z, --zip FILE          Use this release zip
       --repo              Use the checkout this script belongs to
-      --downloads DIR     Where to look for the newest zip   (default: $DOWNLOADS_DIR)
+      --downloads DIR     Where to look for release zips   (default: $DOWNLOADS_DIR)
       --install-root DIR  Where zips are extracted           (default: $INSTALL_ROOT)
       --keep              Reuse an already-extracted version instead of replacing it
 
@@ -111,7 +111,7 @@ ${C_BOLD}Environment${C_RESET}
   ROUTER_URL, DOWNLOADS_DIR, INSTALL_ROOT, NO_COLOR, BASH_XTRACE
 
 ${C_BOLD}Examples${C_RESET}
-  $SCRIPT_NAME                              # checkout, or newest zip in Downloads
+  $SCRIPT_NAME                              # checkout, or pick a release zip from Downloads (Enter = newest)
   $SCRIPT_NAME ~/Downloads/FreshTomato-React-v2.6.4.zip
   $SCRIPT_NAME --router http://192.168.1.1 --host
 
@@ -186,9 +186,37 @@ resolve_source() {
   fi
 
   if [[ -z "$ZIP_FILE" ]]; then
-    # Newest release zip; legacy freshtomato-ui*.zip names are still recognised
-    ZIP_FILE="$(ls -t "$DOWNLOADS_DIR"/[Ff]resh[Tt]omato-[Rr]eact*.zip "$DOWNLOADS_DIR"/freshtomato-ui*.zip 2>/dev/null | head -n 1 || true)"
-    [[ -n "$ZIP_FILE" ]] || fail 4 "No $PROJECT_NAME*.zip found in $DOWNLOADS_DIR. Pass one with --zip FILE."
+    # All release zips, newest version first; legacy freshtomato-ui*.zip names are still recognised
+    local -a found=() zips=()
+    local f i choice="" label
+    shopt -s nullglob nocaseglob
+    found=("$DOWNLOADS_DIR"/freshtomato-react*.zip "$DOWNLOADS_DIR"/freshtomato-ui*.zip)
+    shopt -u nullglob nocaseglob
+    [[ ${#found[@]} -gt 0 ]] || fail 4 "No $PROJECT_NAME*.zip found in $DOWNLOADS_DIR. Pass one with --zip FILE."
+    mapfile -t zips < <(printf '%s\n' "${found[@]}" | sort -Vr -u)
+
+    if (( ${#zips[@]} == 1 )); then
+      ZIP_FILE="${zips[0]}"
+    elif [[ -t 0 ]]; then
+      info "Found ${#zips[@]} release zips in $DOWNLOADS_DIR (newest first):"
+      i=1
+      for f in "${zips[@]}"; do
+        label=""
+        (( i == 1 )) && label="  ${C_DIM}(newest)${C_RESET}"
+        printf '      %s%d)%s %s%s\n' "$C_BOLD" "$i" "$C_RESET" "$(basename "$f")" "$label"
+        i=$((i + 1))
+      done
+      while true; do
+        read -r -p "      ? Launch which version? [1] " choice || choice=""
+        choice="${choice:-1}"
+        if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#zips[@]} )); then break; fi
+        warn "Enter a number from 1 to ${#zips[@]}, or press Enter for the newest."
+      done
+      ZIP_FILE="${zips[$((choice - 1))]}"
+    else
+      ZIP_FILE="${zips[0]}"
+      info "Not running interactively; using the newest of ${#zips[@]} zips"
+    fi
   fi
   [[ -f "$ZIP_FILE" ]] || fail 4 "Zip not found: $ZIP_FILE"
   ok "Using release zip"
