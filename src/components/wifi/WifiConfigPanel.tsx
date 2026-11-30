@@ -27,6 +27,7 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
   const [security, setSecurity] = useState<WirelessSecurityMode>('wpa2_personal');
   const [key, setKey] = useState('');
   const [crypto, setCrypto] = useState<'aes' | 'tkip' | 'tkip+aes'>('aes');
+  const [width, setWidth] = useState<20 | 40 | 80>(20);
   const [enabled, setEnabled] = useState(true);
   const [saving, setSaving] = useState(false);
   /** null = still loading, 'fallback' = driver list unavailable */
@@ -36,13 +37,13 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
     if (!radio || radio.isVirtual) return;
     let cancelled = false;
     setDriverChannels(null);
-    void routerService.getChannelOptions(radio).then((list) => {
+    void routerService.getChannelOptions(radio, width).then((list) => {
       if (!cancelled) setDriverChannels(list ?? 'fallback');
     });
     return () => {
       cancelled = true;
     };
-  }, [radio]);
+  }, [radio, width]);
 
   useEffect(() => {
     if (!radio) return;
@@ -52,6 +53,7 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
     setSecurity(((radio.securityMode as WirelessSecurityMode) || 'wpa2_personal') as WirelessSecurityMode);
     setKey('');
     setCrypto(radio.crypto || 'aes');
+    setWidth(radio.bandwidth ?? 20);
     setEnabled(radio.enabled);
   }, [radio]);
 
@@ -78,6 +80,7 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
       securityMode: security,
       wpaKey: security === 'disabled' ? undefined : keyChanged ? key : undefined,
       crypto,
+      bandwidth: !radio.isVirtual && width !== (radio.bandwidth ?? 20) ? width : undefined,
       enabled,
     });
     setSaving(false);
@@ -167,6 +170,19 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
         <summary>
           <ChevronRight size={16} aria-hidden /> Advanced
         </summary>
+        {advanced && !radio.isVirtual && (
+          <SelectField
+            label="Channel width"
+            value={String(width)}
+            onChange={(e) => setWidth(Number(e.target.value) as 20 | 40 | 80)}
+            options={[
+              { value: '20', label: '20 MHz' },
+              { value: '40', label: '40 MHz' },
+              { value: '80', label: '80 MHz' },
+            ]}
+            hint="Changing width resets the channel list for the new width."
+          />
+        )}
         {advanced && (
           <SelectField
             label="Cipher"
@@ -184,6 +200,8 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
           <dd className="mono">{radio.ifname}</dd>
           <dt>NVRAM prefix</dt>
           <dd className="mono">{radio.nvramPrefix}</dd>
+          <dt>TX power (raw NVRAM value)</dt>
+          <dd className="mono">{radio.txPower ?? '—'}</dd>
         </dl>
         <p className="field-hint mt-12">Channel width, transmit power and other radio options remain in FreshTomato’s classic interface.</p>
       </details>

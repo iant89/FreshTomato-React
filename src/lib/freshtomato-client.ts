@@ -104,6 +104,8 @@ export interface RadioInfo {
   wpaKey?: string;
   /** WPA cipher: aes, tkip, or tkip+aes */
   crypto?: 'aes' | 'tkip' | 'tkip+aes';
+  /** Transmit power from wlX_txpwr, as stored in NVRAM (units not confirmed) */
+  txPower?: string;
   /** Channel width from wlX_nbw_cap (0=20, 1=40, 3=80 MHz) */
   bandwidth?: 20 | 40 | 80;
   /** 40 MHz control sideband (wlX_nctrlsb) */
@@ -115,6 +117,10 @@ export interface ChannelOptions {
   channels: string[];
   /** false when the driver list could not be read (caller should fall back carefully) */
   fromDriver: boolean;
+}
+
+function bandwidthToCap(bandwidth: 20 | 40 | 80): string {
+  return bandwidth === 20 ? '0' : bandwidth === 40 ? '1' : '3';
 }
 
 function bandwidthFromCap(cap?: string): 20 | 40 | 80 | undefined {
@@ -148,6 +154,7 @@ export interface RadioConfigUpdate {
   securityMode?: WirelessSecurityMode;
   wpaKey?: string;
   crypto?: 'aes' | 'tkip' | 'tkip+aes';
+  bandwidth?: 20 | 40 | 80;
 }
 
 export interface WifiScanResult {
@@ -260,6 +267,8 @@ export interface RadioModeOptions {
   securityMode?: WirelessSecurityMode;
   /** Cipher suite (default: "aes") */
   crypto?: WirelessCrypto;
+  /** Maximum channel width in MHz */
+  bandwidth?: 20 | 40 | 80;
   /** WiFi passphrase (PSK) */
   wpaKey?: string;
   /** Fixed channel (e.g. "0" for Auto, or "6", "36", "149") */
@@ -1205,7 +1214,7 @@ export class FreshTomatoClient {
    */
   async listRadios(): Promise<RadioInfo[]> {
     const nvramRes = await this.runShell(
-      'nvram show 2>/dev/null | grep -E "^wl[0-9]+(\\.[0-9]+)?_(ifname|ssid|nband|mode|channel|security_mode|wpa_psk|crypto|nbw_cap|nctrlsb)=" || true'
+      'nvram show 2>/dev/null | grep -E "^wl[0-9]+(\\.[0-9]+)?_(ifname|ssid|nband|mode|channel|security_mode|wpa_psk|crypto|nbw_cap|nctrlsb|txpwr)=" || true'
     );
 
     const byPrefix = new Map<
@@ -1221,11 +1230,12 @@ export class FreshTomatoClient {
         crypto?: string;
         nbw_cap?: string;
         nctrlsb?: string;
+        txpwr?: string;
       }
     >();
     for (const line of nvramRes.output.split(/\r?\n/)) {
       const m = line.match(
-        /^(wl\d+(?:\.\d+)?)_(ifname|ssid|nband|mode|channel|security_mode|wpa_psk|crypto|nbw_cap|nctrlsb)=(.*)$/
+        /^(wl\d+(?:\.\d+)?)_(ifname|ssid|nband|mode|channel|security_mode|wpa_psk|crypto|nbw_cap|nctrlsb|txpwr)=(.*)$/
       );
       if (!m) continue;
       const [, prefix, key, value] = m;
@@ -1239,6 +1249,7 @@ export class FreshTomatoClient {
       if (key === 'wpa_psk') entry.wpa_psk = value;
       if (key === 'crypto') entry.crypto = value.trim();
       if (key === 'nbw_cap') entry.nbw_cap = value.trim();
+      if (key === 'txpwr') entry.txpwr = value.trim();
       if (key === 'nctrlsb') entry.nctrlsb = value.trim();
       byPrefix.set(prefix, entry);
     }
@@ -1270,6 +1281,7 @@ export class FreshTomatoClient {
         securityMode: meta.security_mode ?? 'disabled',
         wpaKey: meta.wpa_psk ?? '',
         crypto: (meta.crypto ?? byPrefix.get(parentPrefix)?.crypto ?? 'aes') as 'aes' | 'tkip' | 'tkip+aes',
+        txPower: meta.txpwr ?? byPrefix.get(parentPrefix)?.txpwr,
         bandwidth: bandwidthFromCap(meta.nbw_cap ?? byPrefix.get(parentPrefix)?.nbw_cap),
         sideband: (meta.nctrlsb ?? byPrefix.get(parentPrefix)?.nctrlsb) === 'upper' ? 'upper' : 'lower',
       });
@@ -1365,6 +1377,9 @@ export class FreshTomatoClient {
       vars[`${prefix}_crypto`] = options.crypto;
     } else if (secMode && secMode !== 'disabled') {
       vars[`${prefix}_crypto`] = 'aes';
+    }
+    if (options.bandwidth) {
+      vars[`${prefix}_nbw_cap`] = bandwidthToCap(options.bandwidth);
     }
     if (options.wpaKey !== undefined) {
       vars[`${prefix}_wpa_psk`] = options.wpaKey;
@@ -1476,6 +1491,9 @@ export class FreshTomatoClient {
     }
     if (cfg.crypto !== undefined) {
       vars[`${prefix}_crypto`] = cfg.crypto;
+    }
+    if (cfg.bandwidth !== undefined) {
+      vars[`${prefix}_nbw_cap`] = bandwidthToCap(cfg.bandwidth);
     }
     if (cfg.wpaKey !== undefined) vars[`${prefix}_wpa_psk`] = cfg.wpaKey;
     await this.setNvram(vars, restartService);

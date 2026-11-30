@@ -766,7 +766,7 @@ class RouterService {
 
   async applyRadioSettings(
     radio: RadioInfo,
-    form: { mode: WirelessMode; ssid: string; channel: string; securityMode: WirelessSecurityMode; wpaKey?: string; crypto?: 'aes' | 'tkip' | 'tkip+aes'; enabled: boolean }
+    form: { mode: WirelessMode; ssid: string; channel: string; securityMode: WirelessSecurityMode; wpaKey?: string; crypto?: 'aes' | 'tkip' | 'tkip+aes'; bandwidth?: 20 | 40 | 80; enabled: boolean }
   ): Promise<boolean> {
     const label = radio.isVirtual ? radio.ssid : radio.band;
     const modeChanged = form.mode !== radio.mode;
@@ -780,6 +780,7 @@ class RouterService {
             securityMode: form.securityMode,
             wpaKey: form.wpaKey,
             crypto: form.crypto,
+            bandwidth: form.bandwidth,
             enabled: form.enabled,
             commit: false,
           });
@@ -790,6 +791,7 @@ class RouterService {
             securityMode: form.securityMode,
             ...(form.wpaKey !== undefined ? { wpaKey: form.wpaKey } : {}),
             ...(form.crypto !== undefined ? { crypto: form.crypto } : {}),
+            ...(form.bandwidth !== undefined ? { bandwidth: form.bandwidth } : {}),
           });
           if (form.enabled !== radio.enabled) {
             await this.api.setRadio(radio.ifname, form.enabled, radio.nvramPrefix);
@@ -814,9 +816,9 @@ class RouterService {
   }
 
   /** Legal channels from the radio driver; null when unavailable (UI then falls back with a warning). */
-  async getChannelOptions(radio: RadioInfo) {
+  async getChannelOptions(radio: RadioInfo, width?: 20 | 40 | 80) {
     try {
-      const res = await this.api.getChannelOptions(radio.ifname, radio.bandwidth ?? 20, radio.sideband ?? 'lower');
+      const res = await this.api.getChannelOptions(radio.ifname, width ?? radio.bandwidth ?? 20, radio.sideband ?? 'lower');
       return res.fromDriver ? res.channels : null;
     } catch {
       return null;
