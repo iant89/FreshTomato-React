@@ -18,6 +18,8 @@ import {
   type AccessRuleInput,
   type CommandResult,
   type LanConfigUpdate,
+  type PortForwardRule,
+  parsePortForwardRules,
   type RadioInfo,
   type RouterDevice,
   type RouterInfo,
@@ -803,6 +805,15 @@ class RouterService {
     );
     await this.refreshRadios();
     return Boolean(res);
+  }
+
+  async getPortForwards(): Promise<PortForwardRule[] | null> {
+    try {
+      const values = await this.api.getNvramValues(['portforward']);
+      return parsePortForwardRules(values.portforward ?? '');
+    } catch {
+      return null;
+    }
   }
 
   async setBandSteering(enabled: boolean): Promise<boolean> {

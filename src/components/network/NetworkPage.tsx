@@ -11,6 +11,7 @@ import { SelectField, TextField } from '../common/Field';
 import { ErrorState, LoadingState } from '../common/States';
 import { Toggle } from '../common/Toggle';
 import { PortsCard } from './PortsCard';
+import { PortForwardCard } from './PortForwardCard';
 
 type DnsMode = 'isp' | 'cloudflare' | 'google' | 'quad9' | 'custom';
 
@@ -94,6 +95,8 @@ export function NetworkPage() {
       <PageHeader title="Network" desc="Local network, DHCP and DNS." />
 
       <PortsCard />
+
+      {advanced && <PortForwardCard />}
 
       <div className="grid grid-2">
         <Card>

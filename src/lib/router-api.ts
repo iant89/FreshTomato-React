@@ -37,6 +37,7 @@ export type RouterApi = Pick<
   | 'backupNvram'
   | 'exportNvram'
   | 'nvramKeysPresent'
+  | 'getNvramValues'
   | 'restoreNvram'
   | 'getSystemSnapshot'
   | 'getRouterInfo'

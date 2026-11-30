@@ -157,6 +157,37 @@ export interface RadioConfigUpdate {
   bandwidth?: 20 | 40 | 80;
 }
 
+export interface PortForwardRule {
+  enabled: boolean;
+  /** Protocol code as stored: 1 = TCP, 2 = UDP, 3 = both (inferred from the sample NVRAM, not yet confirmed) */
+  protocol: '1' | '2' | '3' | string;
+  sourceRange: string;
+  externalPort: string;
+  internalPort: string;
+  internalIp: string;
+  description: string;
+}
+
+/** Parses NVRAM `portforward`: rules are "enabled<proto<src<ext<int<ip<desc" joined by ">". */
+export function parsePortForwardRules(raw: string): PortForwardRule[] {
+  return raw
+    .split('>')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const [enabled, protocol, sourceRange, externalPort, internalPort, internalIp, description = ''] = entry.split('<');
+      return {
+        enabled: enabled === '1',
+        protocol,
+        sourceRange,
+        externalPort,
+        internalPort,
+        internalIp,
+        description,
+      };
+    });
+}
+
 export interface WifiScanResult {
   ssid: string;
   bssid: string;
