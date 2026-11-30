@@ -217,6 +217,46 @@ async function main() {
     const raw = await client.runShell('echo ok');
     check('echo works', raw.output === 'ok', raw.output);
 
+    // ---- echo / printf builtins (busybox semantics) -----------------------
+    // A bare `echo` is valid and prints one empty line — it must never report
+    // "sh: echo: not found", which is what `echo; echo x` used to produce.
+    const bareEcho = await client.runShell('echo');
+    check('bare echo is not "not found"', !bareEcho.output.includes('not found'), bareEcho.output);
+    check('bare echo prints one empty line', bareEcho.output === '', JSON.stringify(bareEcho.output));
+    const echoChain = await client.runShell('echo; echo after');
+    check('echo; echo keeps only real output', echoChain.output === 'after', JSON.stringify(echoChain.output));
+    const echoWords = await client.runShell('echo a     b   "c  d"');
+    check('echo joins words with one space', echoWords.output === 'a b c  d', JSON.stringify(echoWords.output));
+    const echoNoNl = await client.runShell('echo -n x');
+    check('echo -n omits the newline', echoNoNl.output === 'x', JSON.stringify(echoNoNl.output));
+    const echoEscapes = await client.runShell('echo -e "a\\tb\\nc"');
+    check('echo -e decodes escapes', echoEscapes.output === 'a\tb\nc', JSON.stringify(echoEscapes.output));
+    const echoQuiet = await client.runShell('echo hidden > /dev/null; echo shown');
+    check('echo > /dev/null prints nothing', echoQuiet.output === 'shown', JSON.stringify(echoQuiet.output));
+    const echoFile = await client.runShell('echo saved > /tmp/ft_smoke; cat /tmp/ft_smoke');
+    check('echo > /tmp/file round-trips', echoFile.output === 'saved', JSON.stringify(echoFile.output));
+
+    const fmt = await client.runShell('printf "a=%s b=%d c=%05.2x|%c|%%\\n" hi 42 255 z');
+    check('printf formats values', fmt.output === 'a=hi b=42 c=000ff|z|%', JSON.stringify(fmt.output));
+    const fmtRepeat = await client.runShell('printf "%s\\n" one two three');
+    check('printf reuses the format', fmtRepeat.output === 'one\ntwo\nthree', JSON.stringify(fmtRepeat.output));
+    const fmtEscapes = await client.runShell('printf "%b\\n" "x\\ty"');
+    check('printf %b decodes escapes', fmtEscapes.output === 'x\ty', JSON.stringify(fmtEscapes.output));
+    const fmtNoArgs = await client.runShell('printf hello');
+    check('printf without conversions', fmtNoArgs.output === 'hello', JSON.stringify(fmtNoArgs.output));
+
+    // The long-value write path in FreshTomatoClient uses `printf '%s' >> /tmp/.ftreact_nv`.
+    const staged = await client.runShell(`: > /tmp/.ftreact_nv; printf '%s' piece1 >> /tmp/.ftreact_nv; printf '%s' piece2 >> /tmp/.ftreact_nv; cat /tmp/.ftreact_nv`);
+    check('printf stages a long value', staged.output === 'piece1piece2', JSON.stringify(staged.output));
+
+    // Pipelines and `while read` loops the client relies on
+    const piped = await client.runShell('echo "a b c" | cut -d" " -f2');
+    check('echo through cut', piped.output === 'b', JSON.stringify(piped.output));
+    const looped = await client.runShell('nvram show 2>/dev/null | grep "_ssid=" | while read line; do echo "$line" | cut -d= -f2; done');
+    check('while read loop pipelines correctly', looped.output.split('\n').filter(Boolean).length === 2, JSON.stringify(looped.output));
+    const grepped = await client.runShell('echo "== Routes =="; route -n 2>/dev/null || ip route');
+    check('echo header then command output', grepped.output.startsWith('== Routes ==\n'), JSON.stringify(grepped.output.slice(0, 40)));
+
     // ---- reboot ----------------------------------------------------------
     await client.reboot();
     let downSeen = false;

@@ -162,6 +162,8 @@ export class SimState {
   blockedMacs: Set<string>;
   /** /tmp/.ftreact_nv scratch buffer (client writes long values in pieces) */
   tmpFile = '';
+  /** Small virtual filesystem for `echo x > /tmp/file` style writes (reset on reboot) */
+  virtualFiles: Record<string, string> = {};
   /** Boot timeline: uptime = (now - bootTime) / 1000 */
   bootTime: number;
   /** While now < downUntil every router endpoint answers 503 (reboot in progress) */
@@ -202,6 +204,8 @@ export class SimState {
       this.bootTime = this.downUntil;
       this.wanRx = 0;
       this.wanTx = 0;
+      this.tmpFile = '';
+      this.virtualFiles = {}; // /tmp does not survive a reboot
     }, downMs + 50);
   }
 

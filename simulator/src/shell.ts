@@ -129,10 +129,29 @@ function splitChain(s: string): { text: string; op: '&&' | '||' | null }[] {
   return parts.filter((p) => p.text.length > 0);
 }
 
-/** Strip redirections (`2>/dev/null`, `>/dev/null`, `2>&1`, …) outside quotes. */
-function stripRedir(s: string): string {
+/** What a command's redirections ask for: hide the output, or store it in a /tmp file. */
+interface Redirect {
+  /** `cmd > /dev/null` — stdout is discarded */
+  discard: boolean;
+  /** `cmd > /tmp/name` (or `>>`) — stdout is written to that virtual file */
+  file: string | null;
+  append: boolean;
+  /** `2>&1` — this evaluator has one stream, so stderr simply stays with stdout */
+  mergeStderr: boolean;
+}
+
+/**
+ * Split redirections (`2>/dev/null`, `>/dev/null`, `2>&1`, `> /tmp/file`, `>>`)
+ * off a command, outside quotes, so the command itself can be evaluated and the
+ * redirection still honoured — `echo hi > /dev/null` must print nothing.
+ */
+function parseRedir(s: string): { command: string } & Redirect {
   let out = '';
   let quote: string | null = null;
+  let discard = false;
+  let file: string | null = null;
+  let append = false;
+  let mergeStderr = false;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (quote) {
@@ -145,14 +164,31 @@ function stripRedir(s: string): string {
       out += c;
       continue;
     }
-    const cut = s.slice(i).match(/^(2>\s*\/dev\/null|>\s*\/dev\/null|2>&1|>&2)\s*/);
+    const cut = s.slice(i).match(/^(\d)?(>>?)\s*(\/dev\/null|\/tmp\/[\w./-]+|&\d)\s*/);
     if (cut) {
+      const fd = cut[1] ?? '1';
+      const target = cut[3];
+      // `2>` / `2>&1` move stderr; this evaluator has no stderr stream, so they do
+      // nothing. Only stdout (fd 1, the default) can be hidden or written to a file.
+      if (target === '&1') {
+        // `2>&1`: stderr is redirected to stdout, and both share one stream here
+        mergeStderr = true;
+      } else if (fd === '1') {
+        if (target === '/dev/null') discard = true;
+        else if (target.startsWith('/tmp/')) file = target;
+        if (cut[2] === '>>') append = true;
+      }
       i += cut[0].length - 1;
       continue;
     }
     out += c;
   }
-  return out.trim();
+  return { command: out.trim(), discard, file, append, mergeStderr };
+}
+
+/** Strip redirections (`2>/dev/null`, `>/dev/null`, `2>&1`, …) outside quotes. */
+function stripRedir(s: string): string {
+  return parseRedir(s).command;
 }
 
 /** Replace `$var` (not `$(…)`) outside single quotes using env. */
@@ -243,9 +279,11 @@ function expandWord(state: SimState, token: string, env: Record<string, string>)
         continue;
       }
     }
+    // Backslashes are preserved (with the character they escape): `echo -e`,
+    // `echo` and `printf` decode their own escapes, as busybox does.
     if (c === '\\') {
-      i++;
-      if (i < token.length) out += token[i++];
+      if (i + 1 < token.length) out += token.slice(i, i + 2);
+      i += 2;
       continue;
     }
     out += c;
@@ -279,10 +317,19 @@ function applyFilter(state: SimState, input: string, filter: string, env: Record
       .filter((line) => new RegExp(jsPat).test(line))
       .join('\n');
   }
-  if ((m = filter.match(/^cut\s+-d(.)\s+-f(\d+)$/))) {
+  if ((m = filter.match(/^cut\s+-d\s*(?:'(.)'|"(.)"|(\S))\s+-f\s*([\d,-]+)$/))) {
+    const delim = m[1] ?? m[2] ?? m[3];
+    const fields = m[4]
+      .split(',')
+      .map((part) => part.split('-'))
+      .map(([a, b]) => [Number(a) - 1, b === undefined ? Number(a) - 1 : b === '' ? Infinity : Number(b) - 1] as const);
     return input
       .split(/\r?\n/)
-      .map((line) => line.split(m![1])[Number(m![2]) - 1] ?? '')
+      .map((line) =>
+        fields
+          .flatMap(([from, to]) => line.split(delim).slice(from, to === Infinity ? undefined : to + 1))
+          .join(delim)
+      )
       .join('\n');
   }
   if ((m = filter.match(/^awk\s+'\{print\s+\$(\d+)\}'$/))) {
@@ -310,10 +357,25 @@ function applyFilter(state: SimState, input: string, filter: string, env: Record
 // --------------------------------------------------------------- evaluator
 
 function evalPipeline(state: SimState, text: string, env: Record<string, string>): ShellResult {
-  const stages = splitTop(text, ['|']);
-  let result = evalSimple(state, stages[0], env);
+  // `cat /etc/resolv.conf 2>/dev/null | grep x > /tmp/y`: the redirection belongs to
+  // the pipeline as a whole, so it is taken off the line before the stages run.
+  const redir = parseRedir(text);
+  const stages = splitTop(redir.command, ['|']);
+  // `… | while read line; do … ; done` — the loop body may contain its own pipes,
+  // so everything from `while` on is passed to the loop as one filter.
+  const loopAt = stages.findIndex((st) => /^while\s+read\b/.test(st));
+  if (loopAt > 0) {
+    const input = runStages(state, stages.slice(0, loopAt), env);
+    const filter = stages.slice(loopAt).join(' | ');
+    return applyRedir(state, redir, evalWhileRead(state, input.output, filter, env));
+  }
+  return applyRedir(state, redir, runStages(state, stages, env));
+}
+
+function runStages(state: SimState, stages: string[], env: Record<string, string>): ShellResult {
+  let result = evalSimpleCommand(state, stripRedir(stages[0]), env);
   for (let i = 1; i < stages.length; i++) {
-    const out = applyFilter(state, result.output, stages[i], env);
+    const out = applyFilter(state, result.output, stripRedir(stages[i]), env);
     result = { output: out, code: result.code };
   }
   return result;
@@ -336,12 +398,37 @@ function evalChain(state: SimState, text: string, env: Record<string, string>): 
 }
 
 function evalStatement(state: SimState, raw: string, env: Record<string, string>): ShellResult {
-  const t = substVars(stripRedir(raw), env);
+  // Variables are expanded here; redirections are left in place so the command
+  // that runs can honour them (`echo x > /dev/null` prints nothing).
+  const t = substVars(raw.trim(), env);
   if (!t) return { output: '', code: 0 };
   return evalChain(state, t, env);
 }
 
+/** Store or hide a command's output as its redirections ask. */
+function applyRedir(state: SimState, redir: Redirect, result: ShellResult): ShellResult {
+  // `nvram show 2>&1 >/dev/null`: stderr was sent to the terminal already, so the
+  // size line FreshTomato prints on stderr still reaches the caller.
+  if (redir.discard && redir.mergeStderr) {
+    const sizeLine = result.output.split(/\r?\n/).find((l) => /^size:\s/.test(l));
+    return { output: sizeLine ?? '', code: result.code };
+  }
+  if (redir.file) {
+    if (redir.file === '/tmp/.ftreact_nv') {
+      state.tmpFile = redir.append ? state.tmpFile + result.output : result.output;
+    } else {
+      state.virtualFiles[redir.file] = redir.append ? (state.virtualFiles[redir.file] ?? '') + result.output : result.output;
+    }
+  }
+  return { output: redir.discard || redir.file ? '' : result.output, code: result.code };
+}
+
 function evalSimple(state: SimState, text: string, env: Record<string, string>): ShellResult {
+  const redir = parseRedir(text);
+  return applyRedir(state, redir, evalSimpleCommand(state, redir.command, env));
+}
+
+function evalSimpleCommand(state: SimState, text: string, env: Record<string, string>): ShellResult {
   let t = stripRedir(text);
   log('exec:', t);
   if (!t) return { output: '', code: 0 };
@@ -364,7 +451,7 @@ function evalSimple(state: SimState, text: string, env: Record<string, string>):
       const r = evalStatement(state, body, { ...env, [v]: w });
       if (r.output) outs.push(r.output);
     }
-    return { output: outs.join('\n'), code: 0 };
+    return { output: outs.join(''), code: 0 };
   }
   const whileRead = t.match(/^([\s\S]*\S)\s*\|\s*while\s+read\s+(\w+);\s*do\s+([\s\S]+?);\s*done$/);
   if (whileRead) {
@@ -392,15 +479,14 @@ function evalSimple(state: SimState, text: string, env: Record<string, string>):
   // ---- keyword builtins ----------------------------------------------------
   if (t === 'true') return { output: '', code: 0 };
   if (t === 'false') return { output: '', code: 1 };
+  // `:` is the shell's nil command; `: > /tmp/.ftreact_nv` empties the scratch file
+  if (t === ':') return { output: '', code: 0 };
+  // `echo` with no arguments is valid too — it prints an empty line, never "not found"
+  if (/^(?:\/bin\/)?echo$/.test(t)) return { output: '\n', code: 0 };
   const echo = t.match(/^(?:\/bin\/)?echo\s+([\s\S]*)$/);
-  if (echo) {
-    return { output: expandWord(state, echo[1].replace(/^(-n|-e)\s+/, ''), env), code: 0 };
-  }
-  const printf = t.match(/^printf\s+'([^']*)'\s+([\s\S]+)$/);
-  if (printf && />>\s*\/tmp\/\.ftreact_nv$/.test(t)) {
-    state.tmpFile += expandWord(state, printf[2], env);
-    return { output: '', code: 0 };
-  }
+  if (echo) return evalEcho(state, echo[1], env);
+  const printf = t.match(/^(?:\/usr\/bin\/|\/bin\/)?printf\s+([\s\S]+)$/);
+  if (printf) return evalPrintf(state, printf[1], env);
   if (/^:\s*>\s*\/tmp\/\.ftreact_nv$/.test(t)) {
     state.tmpFile = '';
     return { output: '', code: 0 };
@@ -496,7 +582,7 @@ function evalWhileRead(state: SimState, input: string, loopText: string, env: Re
     const r = evalStatement(state, stmt, { ...env, [v]: line });
     if (r.output) outs.push(r.output);
   }
-  return { output: outs.join('\n'), code: 0 };
+  return { output: outs.join(''), code: 0 };
 }
 
 function evalNvram(state: SimState, sub: string, rest: string, env: Record<string, string>): ShellResult {
@@ -569,6 +655,8 @@ function readFile(state: SimState, path: string): string {
   // Captured/imported files (e.g. /etc/motd, /proc/cpuinfo) take precedence
   const captured = state.config.files[path];
   if (captured !== undefined) return captured;
+  // Files written at runtime with `cmd > /tmp/name`
+  if (state.virtualFiles[path] !== undefined) return state.virtualFiles[path];
   switch (path) {
     case '/proc/uptime':
       return procUptime(state);
@@ -630,7 +718,221 @@ export function evalCommand(state: SimState, command: string, env: Record<string
     if (r.output) outs.push(r.output);
     code = r.code;
   }
-  return { output: outs.join('\n'), code };
+  // Each command's output ends with its own newline; joining without separators is
+  // then safe, and the next command cannot be glued onto the previous last line.
+  return { output: outs.map((o) => (o.endsWith('\n') ? o : `${o}\n`)).join(''), code };
+}
+
+// ------------------------------------------------------------- echo / printf
+
+/**
+ * busybox `echo`: options -n (no trailing newline), -e / -E (escapes on or off;
+ * busybox enables them by default), then the arguments joined by single spaces.
+ * `echo` on its own prints an empty line. Nothing here can ever be "not found".
+ */
+function evalEcho(state: SimState, args: string, env: Record<string, string>): ShellResult {
+  const { newline, escapes, rest } = echoOptions(args);
+  let text = splitArgs(state, rest, env).join(' ');
+  let stopped = false;
+  if (escapes) {
+    const decoded = decodeEscapes(text, true);
+    text = decoded.text;
+    stopped = decoded.stopped;
+  }
+  // `echo` with no words prints one empty line; `\c` suppresses everything after it.
+  if (stopped) return { output: text, code: 0 };
+  return { output: newline ? `${text}\n` : text, code: 0 };
+}
+
+/** Parse leading -n/-e/-E flags; -e followed by -n is treated as one flag group. */
+function echoOptions(args: string): { newline: boolean; escapes: boolean; rest: string } {
+  let rest = args.replace(/^\s+/, '');
+  let newline = true;
+  let escapes = true;
+  for (;;) {
+    const m = rest.match(/^-([neE]+)(?=\s|$)/);
+    if (!m) break;
+    for (const f of m[1]) {
+      if (f === 'n') newline = false;
+      else if (f === 'e') escapes = true;
+      else escapes = false;
+    }
+    rest = rest.slice(m[0].length).replace(/^\s+/, '');
+  }
+  return { newline, escapes, rest };
+}
+
+/**
+ * busybox echo escapes: \a \b \c \f \n \r \t \v \\ \0NNN (octal, up to 3 digits)
+ * \xHH. `\c` stops all output (`stopped` is true).
+ */
+function decodeEscapes(text: string, allowStop: boolean): { text: string; stopped: boolean } {
+  const simple: Record<string, string> = {
+    a: '\x07',
+    b: '\b',
+    f: '\f',
+    n: '\n',
+    r: '\r',
+    t: '\t',
+    v: '\v',
+    '\\': '\\',
+  };
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '\\' || i === text.length - 1) {
+      out += text[i];
+      continue;
+    }
+    const next = text[++i];
+    if (next in simple) {
+      out += simple[next];
+      continue;
+    }
+    if (next === 'c' && allowStop) return { text: out, stopped: true };
+    if (next === '0') {
+      const digits = (text.slice(i + 1).match(/^[0-7]{1,3}/) ?? [''])[0];
+      out += digits ? String.fromCharCode(parseInt(digits, 8) & 0xff) : '\0';
+      i += digits.length;
+      continue;
+    }
+    if (next === 'x') {
+      const hex = (text.slice(i + 1).match(/^[0-9a-fA-F]{1,2}/) ?? [''])[0];
+      if (hex) {
+        out += String.fromCharCode(parseInt(hex, 16));
+        i += hex.length;
+      } else {
+        out += '\\x';
+      }
+      continue;
+    }
+    out += `\\${next}`;
+  }
+  return { text: out, stopped: false };
+}
+
+/**
+ * busybox `printf FORMAT [ARG…]`: backslash escapes in the format, %s %b %c %d
+ * %i %u %x %X %o %%, flags/width/precision, and the format is reused while
+ * arguments remain. FreshTomato's own scripts rely on this, so a bare `printf`
+ * must not fall through to "not found".
+ */
+function evalPrintf(state: SimState, args: string, env: Record<string, string>): ShellResult {
+  const words = splitArgs(state, args, env);
+  if (!words.length) return { output: '', code: 0 };
+  const [format, ...values] = words;
+  let out = '';
+  let used = 0;
+  const hasConversion = /%[-+ 0#]*\d*(?:\.\d+)?[sdixXuocb]/.test(format);
+
+  const renderOnce = (): boolean => {
+    for (let i = 0; i < format.length; i++) {
+      const c = format[i];
+      if (c === '\\') {
+        const esc = format.slice(i).match(/^\\(0[0-7]{1,3}|x[0-9a-fA-F]{1,2}|.)/);
+        if (!esc) {
+          out += '\\';
+          continue;
+        }
+        out += decodeEscapes(`\\${esc[1]}`, false).text;
+        i += esc[0].length - 1;
+        continue;
+      }
+      if (c !== '%') {
+        out += c;
+        continue;
+      }
+      const spec = format.slice(i).match(/^%([-+ 0#]*)(\d*)(?:\.(\d+))?([sdixXuocb%])/);
+      if (!spec) {
+        out += '%';
+        continue;
+      }
+      i += spec[0].length - 1;
+      if (spec[4] === '%') {
+        out += '%';
+        continue;
+      }
+      out += formatValue(spec[1], Number(spec[2]) || 0, spec[3] === undefined ? null : Number(spec[3]), spec[4], values[used++] ?? '');
+    }
+    return used < values.length;
+  };
+
+  // POSIX: the format is reused while arguments remain; one pass with no conversions.
+  do {
+    if (!renderOnce()) break;
+  } while (hasConversion && used < values.length);
+  return { output: out, code: 0 };
+}
+
+function formatValue(flags: string, width: number, precision: number | null, conv: string, arg: string): string {
+  let text: string;
+  switch (conv) {
+    case 's':
+      text = precision === null ? arg : arg.slice(0, precision);
+      break;
+    case 'b':
+      text = decodeEscapes(arg, false).text;
+      break;
+    case 'c':
+      text = arg.slice(0, 1) || '\0';
+      break;
+    case 'x':
+      text = (Math.trunc(Number(arg) || 0) >>> 0).toString(16);
+      break;
+    case 'X':
+      text = (Math.trunc(Number(arg) || 0) >>> 0).toString(16).toUpperCase();
+      break;
+    case 'o':
+      text = (Math.trunc(Number(arg) || 0) >>> 0).toString(8);
+      break;
+    default:
+      text = String(Math.trunc(Number(arg) || 0));
+  }
+  const numeric = 'dixXuob'.includes(conv);
+  if (numeric && precision !== null && text.length < precision) text = '0'.repeat(precision - text.length) + text;
+  if (numeric && flags.includes('+') && !text.startsWith('-') && Number(arg) >= 0) text = `+${text}`;
+  if (width > text.length) {
+    const pad = flags.includes('0') && !flags.includes('-') && numeric ? '0' : ' ';
+    const fill = pad.repeat(width - text.length);
+    text = flags.includes('-') ? text + fill : fill + text;
+  }
+  return text;
+}
+
+/**
+ * Split an argument list into words, keeping quotes intact so a quoted format such
+ * as "a=%s b=%d\n" stays one word; each word is then expanded by expandWord.
+ */
+function splitArgs(state: SimState, args: string, env: Record<string, string>): string[] {
+  const words: string[] = [];
+  let cur = '';
+  let quote: string | null = null;
+  let started = false;
+  for (let i = 0; i < args.length; i++) {
+    const c = args[i];
+    if (quote) {
+      cur += c;
+      if (c === quote && args[i - 1] !== '\\') quote = null;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      quote = c;
+      cur += c;
+      started = true;
+      continue;
+    }
+    if (/\s/.test(c)) {
+      if (started) {
+        words.push(cur);
+        cur = '';
+        started = false;
+      }
+      continue;
+    }
+    cur += c;
+    started = true;
+  }
+  if (started) words.push(cur);
+  return words.map((w) => expandWord(state, w, env));
 }
 
 /** Entry point used by the /shell.cgi handler. */

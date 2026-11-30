@@ -59,6 +59,22 @@ Then open the config console at <http://localhost:8123/> and watch the numbers
 move. The UI is talking the wire protocol for real — every page exercises the
 same code paths a physical R6400 would.
 
+## Shell emulation
+
+`/shell.cgi` is answered by a small busybox-compatible evaluator
+(`simulator/src/shell.ts`), so the commands the UI sends behave as they do on the
+router: `;`, `&&`, `||`, pipelines, `for` / `while read` loops, `$(…)`, `$var`,
+and redirections (`>`, `>>`, `2>&1`, `/dev/null`, `/tmp/…`).
+
+Builtins and applets covered include `echo` (with `-n`, `-e`, `-E`, backslash
+escapes and an empty `echo` printing a blank line), `printf` (format reuse,
+`%s %d %x %o %c %b %%`, width and precision), `:`, `true`, `false`, `nvram`,
+`cat`, `head`, `grep`, `cut`, `awk`, `sed`, `wl`, `iptables`, `route`,
+`ifconfig`, `ping`, `nslookup`, `traceroute`, `uptime`, `free`, `df`, `ls`,
+`ps`, `sleep`, `service`, `ether-wake`, `reboot` and the `/proc` and `/sys`
+reads the client uses. Anything else answers `sh: <cmd>: not found` (exit 127),
+exactly like the router.
+
 ## CLI
 
 ```
