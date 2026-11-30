@@ -10,10 +10,12 @@ import type {
   WanStatus,
 } from '../lib/freshtomato-client';
 
-export type ConnectionMode = 'live' | 'simulator';
-
 export interface ConnectionSettings {
-  mode: ConnectionMode;
+  /**
+   * Router address exactly as entered in the Router Connection dialog: an IP
+   * address, `host:port`, full URL, or a path such as `/api/router`.
+   * Empty means "same origin / the dev-server proxy".
+   */
   baseUrl: string;
   username: string;
   /** Kept in memory; only persisted to sessionStorage when rememberPassword is on */

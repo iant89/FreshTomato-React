@@ -85,8 +85,9 @@ ${C_BOLD}Usage${C_RESET}
 
 ${C_BOLD}Description${C_RESET}
   Installs dependencies and starts the $PROJECT_NAME Vite dev server. The UI
-  opens in simulator mode; switch to "Live Router" in Router Connection to use
-  the proxy to your router.
+  opens the Router Connection dialog on first load; enter your router's IP
+  address and credentials there. --router only sets what the dev proxy
+  (/api/router) forwards to.
 
 ${C_BOLD}Source${C_RESET}
   -z, --zip FILE          Use this release zip
@@ -471,7 +472,7 @@ check_router() {
   local code
   code="$(curl -s -o /dev/null -m 4 -w '%{http_code}' "$ROUTER_URL/" || true)"
   case "$code" in
-    000) warn "No response from $ROUTER_URL. Simulator mode still works; Live mode needs the router reachable." ;;
+    000) warn "No response from $ROUTER_URL. The UI still loads; connecting needs the router reachable." ;;
     *)   ok "Router responded (HTTP $code)" ;;
   esac
 }
@@ -482,7 +483,7 @@ start_server() {
   local version
   version="$(node -p "require('./package.json').version")"
   detail "Version" "$version"
-  detail "Mode" "Simulator by default · Live via Router Connection → /api/router"
+  detail "Router" "Enter the router IP in Router Connection (empty = /api/router proxy)"
   [[ -n "$HOST_FLAG" ]] && detail "Network" "Listening on all interfaces"
   printf '\n%s  Open the Local URL below in your browser. Press Ctrl+C to stop.%s\n\n' "$C_CYAN" "$C_RESET"
   export ROUTER_URL

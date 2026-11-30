@@ -1,7 +1,7 @@
 # FreshTomato-React — UI Component Audit
 
 **Date:** 2026-11-30 · **Version:** 2.6.4 (`319aa65`) · **Branch:** `arena/be526f10-freshtomato-react`
-**Method:** Full source read of all 52 component files + services/hooks/lib, `tsc --noEmit` (clean), `vite build` (clean, 410 kB JS / 123 kB gzip), dev-server smoke test in simulator mode. No live router was available, so live-only paths were traced statically.
+**Method:** Full source read of all 52 component files + services/hooks/lib, `tsc --noEmit` (clean), `vite build` (clean, 410 kB JS / 123 kB gzip), dev-server smoke test against the standalone simulator server. No live router was available, so live-only paths were traced statically.
 
 **Verdict scale:** ✅ Complete · ⚠️ Incomplete (works, but missing pieces) · 🩹 Temporary hack (works only because of a workaround) · ❌ Missing / broken
 
@@ -11,7 +11,7 @@
 
 | # | Severity | Finding |
 |---|----------|---------|
-| G1 | 🩹 | **No live-router verification.** Every page is exercised only against `FreshTomatoSimulator`. The simulator's `runShell` returns `(simulator) executed: …` with `ok:true` for *any* unknown command, and `probeShell()` always returns `null` (success). Shell errors, parse failures and timeouts that would occur on a real R6400 are invisible in the demo. |
+| G1 | 🩹 | **No live-router verification.** Every page is exercised against the standalone simulator server (`npm run sim`), which emulates the wire protocol and answers the exact shell commands the client sends. Shell errors, parse failures and timeouts that would occur on a real R6400 are only approximated. |
 | G2 | 🩹 | **280-char shell cap + split status commands** (`freshtomato-client.ts`, `MAX_SHELL_COMMAND`). Workaround for "R6400 `shell.cgi` returns empty for long scripts" (BUILD.txt 2.3.2). Any future command >280 chars will silently fail. |
 | G3 | ⚠️ | **No UI tests.** Only `scripts/nvram-selftest.ts` (140 lib checks). Zero component tests, no Storybook, no Playwright. Regressions in any of the 52 components ship undetected. |
 | G4 | ⚠️ | **Preview host blocked (fixed this audit).** `vite.config.ts` had no `allowedHosts`, so the Arena preview returned HTTP 403. Added `host:true, allowedHosts:true`. |
@@ -30,7 +30,7 @@
 |-----------|---------|----------------------------------|
 | `AppShell.tsx` | ✅ | Complete. Skip-link, TopBar/Sidebar/MobileNav, all 4 global overlays mounted once. |
 | `TopBar.tsx` | ✅ | Complete. Pending pill, ConnectionBadge, settings gear all wired. |
-| `Sidebar.tsx` | ⚠️ | Shows `lan?.ipaddr ?? '192.168.1.1'` in simulator — hardcoded fallback IP, not the simulator's actual LAN IP if changed. No router model fallback beyond `'FreshTomato'`. |
+| `Sidebar.tsx` | ⚠️ | Shows the LAN IP reported by the router (`—` until loaded). No router model fallback beyond `'FreshTomato'`. |
 | `NavList.tsx` | ⚠️ | **Wireless Client (`/wifi/wireless-client`), Spectrum Analyzer (`/wifi/analyzer`) and Shell (`/diagnostics/shell`) are not in any nav list.** Reachable only via in-page links. No active-state for them in the sidebar. Client count badge only shows when `state==='ready'`. |
 | `MobileNav.tsx` | 🩹 | Drawer uses `toggleAttribute('inert', …)` via DOM ref "so it behaves the same on React 18 and 19" — explicit version-compat hack. Bottom bar hardcodes 3 tabs (Home/Wi-Fi/Clients); everything else hidden behind "More". `moreActive` logic duplicates route checks. |
 | `nav.ts` | ⚠️ | Only 7 primary + 1 advanced entries. No grouping for Wi-Fi sub-pages. |
@@ -41,7 +41,7 @@
 
 | Component | Verdict | Findings |
 |-----------|---------|----------|
-| `Dashboard.tsx` | ✅ | Greeting + status line logic complete. Shows "(simulated data)" only when connected in simulator. |
+| `Dashboard.tsx` | ✅ | Greeting + status line logic complete. |
 | `SystemHealthCard.tsx` | ⚠️ | **Only 4 checks:** no-internet, pending changes, blocked devices, all radios off. Missing: CPU >85%, memory >90%, NVRAM >92%, temperature >85 °C, WAN DHCP lease expiring, radio in STA mode, simulator-vs-live confusion. Returns `null` when healthy — no "All good" state. |
 | `RouterOverview.tsx` | ⚠️ | Temp meter caps at 95 °C (`Math.min(100, temp/95*100)`) — a 110 °C reading still shows 100%. `system!.radioTemps` non-null assertion after null check is fragile. Firmware badge shows only first token (`split(' ')[0]`). |
 | `InternetSummary.tsx` | ✅ | Complete. Skeleton → Connected/No internet → WAN IP. STA note shown. |
@@ -186,7 +186,7 @@
 | `useRouter.ts` | 🩹 | `useRouterState` requires "stable reference" selectors — `useRouterStatus` returns a fresh object each render, forcing re-renders of all consumers on any status change. `useAction` swallows errors (returns `undefined`, relies on toasts). |
 | `useDevices` / `useWifi` / `useLan` / `useAccessRules` | ✅ | Thin wrappers, `useLoadOnConnect` lazy-loads on first visit. |
 | `freshtomato-client.ts` (2126 lines) | 🩹 | Live client is the real product; simulator is the demo. Shell-command splitting, 280-char cap, `status-data.jsx` parsing, temperature fallbacks (DMU → thermal_zone → `wl phy_tempsense` → `status-data.jsx`) are all workarounds for firmware quirks, documented in BUILD.txt. Correct, but fragile. |
-| `freshtomato-simulator.ts` (811 lines) | 🩹 | **Temporary by design:** fabricated devices/radios/rules/WAN, `runShell` fake-success, `probeShell` always null, `scanSpectrum` fabricated networks, temps `61 + random*2`. Great for UI development; **dangerous as a test oracle** — UI that "works" here may fail live. |
+| `router-url.ts` | ✅ | Normalises and validates the address typed into Router Connection (bare IP, `host:port`, full URL, or `/api/router`). The in-browser `freshtomato-simulator.ts` was removed; testing without hardware uses the standalone simulator server. |
 | `nvram-schema.ts` (555 lines) | ✅ | Allowlist of 22 keys, validators, protected/high-risk patterns — the safety core. `wl_bsteering` and `wan_sta` marked "No" (unverified against httpd source) — README asks users to confirm on their router. |
 | `wifi-spectrum.ts` (301 lines) | ✅ | Scoring/parsing covered by selftest. |
 
@@ -228,7 +228,7 @@ These are **deliberate scope cuts**, not bugs — but each is a dead-end hint ("
 12. `NetworkPage` LAN IP read-only; `PortsCard` silently null.
 
 **P2 (temporary / tech debt):**
-13. Simulator fake-success hides live failures — add a "strict simulator" mode that throws on unknown shell commands.
+13. The standalone simulator can still answer unknown shell commands with success — add a "strict" mode that throws on unknown commands.
 14. 280-char shell cap + split commands — document per-command limits in code.
 15. `MobileNav` inert hack, `App.tsx` booted flag, `labels.ts` hardcoded channels, `TrafficCard` dead ternary.
 16. Add component tests (at minimum ConfirmDialog, InternetPage dirty logic, WifiConfigPanel validation).
@@ -236,4 +236,4 @@ These are **deliberate scope cuts**, not bugs — but each is a dead-end hint ("
 
 ---
 
-*Build: `tsc --noEmit` clean · `vite build` clean (410 kB JS). Dev server: `npm run dev` on :5173 (simulator mode by default).*
+*Build: `tsc --noEmit` clean · `vite build` clean (410 kB JS). Dev server: `npm run dev` on :5173.*

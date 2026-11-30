@@ -3,23 +3,23 @@ import { useRouter } from '../../hooks/useRouter';
 import type { ConnectionStatus } from '../../services/types';
 import { Dot, type Tone } from '../common/Badge';
 
-export function connectionTone(status: ConnectionStatus, sim: boolean, rebooting = false): Tone {
+export function connectionTone(status: ConnectionStatus, rebooting = false): Tone {
   if (rebooting) return 'warning';
-  if (status === 'connected') return sim ? 'primary' : 'success';
+  if (status === 'connected') return 'success';
   if (status === 'connecting') return 'warning';
   return 'danger';
 }
 
-export function connectionLabel(status: ConnectionStatus, sim: boolean, rebooting = false): string {
+export function connectionLabel(status: ConnectionStatus, rebooting = false): string {
   if (rebooting) return 'Restarting';
-  if (status === 'connected') return sim ? 'Simulator' : 'Connected';
+  if (status === 'connected') return 'Connected';
   if (status === 'connecting') return 'Connecting…';
   return 'Offline';
 }
 
 export function ConnectionBadge() {
-  const { status, isSimulator, rebooting } = useRouter();
-  const label = connectionLabel(status, isSimulator, rebooting);
+  const { status, rebooting } = useRouter();
+  const label = connectionLabel(status, rebooting);
   return (
     <button
       type="button"
@@ -28,7 +28,7 @@ export function ConnectionBadge() {
       aria-label={`Router status: ${label}. Show connection details`}
       aria-haspopup="dialog"
     >
-      <Dot tone={connectionTone(status, isSimulator, rebooting)} pulse={status === 'connecting' || rebooting} />
+      <Dot tone={connectionTone(status, rebooting)} pulse={status === 'connecting' || rebooting} />
       <span className="pill-text">{label}</span>
     </button>
   );

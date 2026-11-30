@@ -12,6 +12,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "typecheck:sim": "tsc --noEmit -p simulator && tsc --noEmit -p simulator-ui",
+    "typecheck:config": "tsc --noEmit -p tsconfig.node.json",
     "preview": "vite preview",
     "sim": "tsx simulator/src/server.ts",
     "sim:ui": "vite --config simulator-ui/vite.config.ts",

@@ -55,9 +55,10 @@ export default function App() {
   useEffect(() => {
     if (booted) return; // StrictMode runs effects twice in development
     booted = true;
-    // Simulator connects instantly; a live router needs a password unless remembered for this session.
+    // Reconnect silently when the password is remembered for this session;
+    // otherwise ask for the router address and credentials first.
     const s = routerService.getState().settings;
-    if (s.mode === 'simulator' || s.password) void routerService.connect();
+    if (s.password) void routerService.connect();
     else ui.set({ connectionOpen: true });
   }, []);
 

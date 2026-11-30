@@ -1,9 +1,9 @@
 import type { FreshTomatoClient } from './freshtomato-client';
 
 /**
- * The subset of FreshTomatoClient the UI depends on. The live client satisfies it
- * structurally, and the simulator implements it explicitly, so both stay in sync
- * with the real library's signatures.
+ * The subset of FreshTomatoClient the UI depends on. Keeping the dependency
+ * narrow means the service only touches the calls it actually uses, and any
+ * change to one of those signatures fails to compile here first.
  */
 export type RouterApi = Pick<
   FreshTomatoClient,

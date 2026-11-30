@@ -5,7 +5,7 @@ import { NavList } from './NavList';
 import { connectionTone, connectionLabel } from '../router/ConnectionBadge';
 
 export function Sidebar() {
-  const { status, isSimulator, rebooting } = useRouter();
+  const { status, rebooting } = useRouter();
   const lan = useRouterState((s) => s.lan);
   const system = useRouterState((s) => s.system);
   return (
@@ -16,8 +16,8 @@ export function Sidebar() {
         <span style={{ fontWeight: 600 }} className="truncate">
           {system?.routerName ?? 'FreshTomato'}
         </span>
-        <StatusText tone={connectionTone(status, isSimulator, rebooting)}>{connectionLabel(status, isSimulator, rebooting)}</StatusText>
-        <span className="muted mono">{lan?.ipaddr ?? (isSimulator ? '192.168.1.1' : '—')}</span>
+        <StatusText tone={connectionTone(status, rebooting)}>{connectionLabel(status, rebooting)}</StatusText>
+        <span className="muted mono">{lan?.ipaddr ?? '—'}</span>
       </div>
     </aside>
   );

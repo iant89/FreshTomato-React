@@ -1,7 +1,7 @@
 /**
  * routerService — the only module that talks to the router.
  *
- *   React component → hook → routerService → FreshTomatoClient / Simulator → router
+ *   React component → hook → routerService → FreshTomatoClient → router
  *
  * It owns connection settings, cached router state, polling, pending (uncommitted)
  * NVRAM changes and toast notifications, and exposes a tiny subscribe/getState store
@@ -26,8 +26,8 @@ import {
   type WirelessMode,
   type WirelessSecurityMode,
 } from '../lib/freshtomato-client';
-import { FreshTomatoSimulator } from '../lib/freshtomato-simulator';
 import type { RouterApi } from '../lib/router-api';
+import { DEFAULT_ROUTER_PATH, proxyRawRouterUrl, resolveRouterUrl } from '../lib/router-url';
 import { inferDeviceType, isAlwaysRule, prettifyRuleName, ruleTargets, toFriendlyError } from './format';
 import type {
   ClientDevice,
@@ -49,14 +49,13 @@ const ALIASES_KEY = 'ft.deviceAliases';
 const MANUAL_KEY = 'ft.manualDevices';
 const PENDING_PREFIX = 'ft.pending:';
 
-const STATUS_INTERVAL = { simulator: 5_000, live: 8_000 };
+const STATUS_INTERVAL = 8_000;
 const DEVICES_INTERVAL = 20_000;
 const TRAFFIC_POINTS = 60;
 const MAX_RULE_SLOTS = 50;
 
 const DEFAULT_SETTINGS: ConnectionSettings = {
-  mode: 'simulator',
-  baseUrl: '/api/router',
+  baseUrl: DEFAULT_ROUTER_PATH,
   username: 'root',
   password: '',
   httpId: '',
@@ -106,7 +105,6 @@ class RouterService {
   private state: RouterState;
   private listeners = new Set<Listener>();
   private api: RouterApi;
-  private readonly simulator = new FreshTomatoSimulator();
 
   private rawDevices: RouterDevice[] = [];
   private associations: WirelessAssociation[] = [];
@@ -151,7 +149,6 @@ class RouterService {
       toasts: [],
       shellHistory: [],
     };
-    this.simulator.onNvramWrite = (keys) => this.recordWrite(keys);
     this.api = this.createApi(settings);
 
     if (typeof document !== 'undefined') {
@@ -184,9 +181,8 @@ class RouterService {
   // ---------------------------------------------------------------------------
 
   private createApi(s: ConnectionSettings): RouterApi {
-    if (s.mode === 'simulator') return this.simulator;
     return new FreshTomatoClient({
-      baseUrl: s.baseUrl,
+      baseUrl: proxyRawRouterUrl(s.baseUrl),
       username: s.username,
       password: s.password,
       httpId: s.httpId || undefined,
@@ -197,10 +193,6 @@ class RouterService {
 
   private recordWrite(keys: string[]) {
     this.writeBuffer.push(...keys);
-  }
-
-  get isSimulator() {
-    return this.state.settings.mode === 'simulator';
   }
 
   /** Persist settings (never the password, except to sessionStorage when asked). */
@@ -238,8 +230,7 @@ class RouterService {
   async connect(next?: Partial<ConnectionSettings>): Promise<boolean> {
     const settings = { ...this.state.settings, ...next };
     const seq = ++this.connectSeq;
-    const modeChanged =
-      settings.mode !== this.state.settings.mode || settings.baseUrl !== this.state.settings.baseUrl;
+    const targetChanged = resolveRouterUrl(settings.baseUrl) !== resolveRouterUrl(this.state.settings.baseUrl);
 
     this.stopPolling();
     this.saveSettings(settings);
@@ -252,7 +243,7 @@ class RouterService {
       settings,
       status: 'connecting',
       error: null,
-      ...(modeChanged
+      ...(targetChanged
         ? {
             system: null,
             wan: null,
@@ -274,7 +265,7 @@ class RouterService {
     });
 
     try {
-      if (settings.mode === 'live' && !settings.httpId) {
+      if (!settings.httpId) {
         await this.api.discoverHttpId();
       }
       // Commands may run fine while their output is unreadable; never show a fake "Connected"
@@ -311,10 +302,9 @@ class RouterService {
   private startPolling() {
     this.stopPolling();
     if (!this.state.settings.autoPoll || this.state.status !== 'connected') return;
-    const interval = STATUS_INTERVAL[this.state.settings.mode];
     this.statusTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void this.refreshStatus();
-    }, interval);
+    }, STATUS_INTERVAL);
     this.devicesTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void this.refreshDevices(true);
     }, DEVICES_INTERVAL);
@@ -547,7 +537,7 @@ class RouterService {
   // ---------------------------------------------------------------------------
 
   private pendingKey(s: ConnectionSettings) {
-    return `${PENDING_PREFIX}${s.mode}:${s.baseUrl}`;
+    return `${PENDING_PREFIX}${resolveRouterUrl(s.baseUrl)}`;
   }
 
   private loadPending(s: ConnectionSettings): PendingChange[] {
@@ -1014,7 +1004,7 @@ class RouterService {
       if (!this.state.rebooting) return;
       try {
         await this.api.getSystemSnapshot();
-        if (Date.now() - started > 15_000 || this.isSimulator) {
+        if (Date.now() - started > 15_000) {
           this.set({ rebooting: false });
           this.lastCpu = null;
           this.lastTraffic = null;
@@ -1028,7 +1018,7 @@ class RouterService {
       if (Date.now() - started < 5 * 60_000) window.setTimeout(check, 5000);
       else this.set({ rebooting: false });
     };
-    window.setTimeout(check, this.isSimulator ? 4000 : 20_000);
+    window.setTimeout(check, 20_000);
     return true;
   }
 

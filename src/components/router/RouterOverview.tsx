@@ -11,7 +11,7 @@ import { connectionLabel, connectionTone } from './ConnectionBadge';
 
 /** Large router status card: identity, uptime and health meters. */
 export function RouterOverview() {
-  const { status, isSimulator, rebooting } = useRouter();
+  const { status, rebooting } = useRouter();
   const { system } = useRouterStatus();
   const radioTemp = system?.radioTemps.length ? system.radioTemps.reduce((a, b) => (b.celsius > a.celsius ? b : a)) : null;
   const temp = system?.temperatureC ?? radioTemp?.celsius ?? null;
@@ -28,8 +28,8 @@ export function RouterOverview() {
         <div className="card-label">
           <Router size={15} aria-hidden /> Router Status
         </div>
-        <StatusText tone={connectionTone(status, isSimulator, rebooting)} pulse={status === 'connecting'}>
-          {connectionLabel(status, isSimulator, rebooting)}
+        <StatusText tone={connectionTone(status, rebooting)} pulse={status === 'connecting'}>
+          {connectionLabel(status, rebooting)}
         </StatusText>
       </div>
       <div className="flex wrap gap-12 items-center justify-between">

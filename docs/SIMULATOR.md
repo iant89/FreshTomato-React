@@ -31,17 +31,24 @@ npm install
 # 1) Start the simulator (serves the config console at http://localhost:8123/)
 npm run sim
 
-# 2) In another terminal, start the UI pointed at it
+# 2) In another terminal, start the UI
+npm run dev
+
+# 3) In the Router Connection dialog enter the IP address 127.0.0.1:8123
+#    (or localhost:8123), user root / password admin
+#
+#    Alternatively keep the address empty and start the UI with the proxy
+#    pointed at the simulator:
 ROUTER_URL=http://localhost:8123 npm run dev
 
-# 3) Open the UI, choose "Live router" in the connection dialog
-#    (base URL /api/router), user root / password admin
+# In the browser the typed address is sent through the dev server
+# (/ft-router/<address>), because the router sends no CORS headers.
+# npm run build output talks to the router directly.
 ```
 
 Then open the config console at <http://localhost:8123/> and watch the numbers
-move. The UI in simulator mode stays honest: it shows "Live router" because it
-really is talking the wire protocol — every page exercises the same code paths a
-physical R6400 would.
+move. The UI is talking the wire protocol for real — every page exercises the
+same code paths a physical R6400 would.
 
 ## CLI
 
