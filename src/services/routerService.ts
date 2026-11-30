@@ -810,6 +810,16 @@ class RouterService {
     return Boolean(res);
   }
 
+  /** Last lines of the system log (path from the router's log_file_path, /var/log/messages on R6400). */
+  async getSystemLog(lines = 200): Promise<string | null> {
+    try {
+      const res = await this.api.runShell(`tail -n ${Math.max(1, Math.min(500, Math.round(lines)))} /var/log/messages 2>/dev/null`, { timeoutMs: 15000 });
+      return res.output;
+    } catch {
+      return null;
+    }
+  }
+
   async getFirewallSettings(): Promise<FirewallSettings | null> {
     try {
       const v = await this.api.getNvramValues(['dmz_enable', 'dmz_ipaddr', 'block_wan', 'wl0_macmode', 'wl1_macmode']);
