@@ -6,6 +6,8 @@ export default defineConfig({
   // Relative asset paths so the build can be served from any folder on the router (e.g. /www/ext/ui/)
   base: './',
   server: {
+    host: true,
+    allowedHosts: true,
     proxy: {
       '/api/router': {
         target: process.env.ROUTER_URL || 'http://10.251.1.1',
