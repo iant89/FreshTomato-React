@@ -38,7 +38,7 @@ export function AccessRuleCard({ rule, devices, onEdit }: { rule: AccessRule; de
         <div className="tech-details">{`rrule${rule.slot}=${rule.raw}`}</div>
       </details>
       <div className="card-foot">
-        <Button size="sm" variant="ghost" icon={<Pencil size={15} />} onClick={onEdit}>
+        <Button size="sm" icon={<Pencil size={15} />} onClick={onEdit}>
           Edit
         </Button>
         <Button size="sm" loading={toggling} loadingText={rule.enabled ? 'Disabling…' : 'Enabling…'} onClick={() => void runToggle()}>
