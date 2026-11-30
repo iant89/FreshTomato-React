@@ -5,6 +5,9 @@ dist/
 .env
 .env.*
 
+# Simulator build output (config UI served by the simulator server)
+simulator/public/
+
 # Router dumps contain secrets (Wi-Fi keys, admin password, SSH host keys) — never commit them
 nvram*.txt
 *nvram-backup*

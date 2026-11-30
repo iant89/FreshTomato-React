@@ -2,7 +2,7 @@
 
 A modern, GL.iNet-inspired web interface for routers running [FreshTomato](https://freshtomato.org/) firmware, built with React, TypeScript and Vite.
 
-It talks to the router through FreshTomato's own endpoints (`shell.cgi`, `tomato.cgi`, `status-data.jsx`) via the bundled `FreshTomatoClient` library, and includes a full simulator so every page works with no router attached.
+It talks to the router through FreshTomato's own endpoints (`shell.cgi`, `tomato.cgi`, `status-data.jsx`) via the bundled `FreshTomatoClient` library, and includes two simulators so every page works with no router attached: a built-in one-click simulator mode, and a [standalone simulator server](docs/SIMULATOR.md) with a React configuration console whose data fluctuates live.
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
@@ -67,12 +67,41 @@ npm run build                               # type-check + production build (rel
 
 The UI starts in **simulator** mode. To use a real router, open **Router Connection** (gear icon), choose **Live Router**, keep `/api/router`, enter your router credentials, then **Connect & Sync**.
 
+## Standalone FreshTomato Simulator
+
+Besides the built-in one-click simulator mode, the repo ships a **standalone
+simulator server** that pretends to *be* a FreshTomato router on the wire — the
+UI connects to it in **Live Router** mode and exercises the exact same code paths
+as real hardware (Basic auth, `_http_id`, `shell.cgi`, `tomato.cgi`,
+`status-data.jsx`). Its **React configuration console** lets you shape the
+network and make the data fluctuate: traffic, CPU, memory, temperatures, signal
+strengths, client churn and WAN stability all wander according to per-metric
+fluctuation specs.
+
+```bash
+npm run sim                                  # simulator + config console at :8123
+ROUTER_URL=http://localhost:8123 npm run dev # UI connected to it
+npm run sim:smoke                            # ~80 end-to-end checks (real client vs simulator)
+npm run sim:capture -- --url http://192.168.1.1 --password <pw>  # record a real router
+```
+
+The console's **Capture** section (and the `sim:capture` CLI) records an actual
+FreshTomato router — hardware info, sensors, LED/lights, visible Wi-Fi networks
+on all radios, radio count and bands, every NVRAM variable, SSH motd and the
+verbatim admin pages, plus a constant stream of live readings — and the exported
+recording imports back into the simulator as its fluctuation data, fully
+modifiable afterwards.
+
+See [docs/SIMULATOR.md](docs/SIMULATOR.md) for the full guide.
+
 ## Scripts
 
 | Script | Purpose |
 |---|---|
 | `scripts/start-ft-react.sh` | Install and launch the dev server from a checkout or a release zip |
 | `scripts/nvram-selftest.ts` | 140 checks against a fake router (NVRAM validation, write paths, parsers, spectrum scoring) |
+| `scripts/sim-smoke.ts` | End-to-end test: drives the real client against the standalone simulator over HTTP |
+| `scripts/capture-smoke.ts` | Round-trip test: captures the simulator as if it were a real router, imports the recording, verifies the replay |
 | `scripts/check-nvram-dump.ts` | Analyse an `nvram show` dump from your router |
 | `scripts/gen-nvram-doc.ts` | Regenerate `docs/NVRAM-KEYS.md` from the key registry |
 
