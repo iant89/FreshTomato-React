@@ -4,7 +4,7 @@ import { useOverlay } from '../common/Overlay';
 import { useRouter, useRouterState } from '../../hooks/useRouter';
 import { Button } from '../common/Button';
 import { StatusText } from '../common/Badge';
-import { resolveRouterUrl } from '../../lib/router-url';
+import { displayRouterAddress } from '../../lib/router-url';
 import { connectionLabel, connectionTone } from './ConnectionBadge';
 import { createPortal } from 'react-dom';
 
@@ -17,7 +17,7 @@ export function RouterStatus() {
   const system = useRouterState((s) => s.system);
   if (!open) return null;
 
-  const address = resolveRouterUrl(settings.baseUrl);
+  const address = displayRouterAddress(settings.baseUrl);
   return createPortal(
     <>
       <div className="popover-backdrop" onClick={close} aria-hidden />
