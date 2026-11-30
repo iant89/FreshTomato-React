@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronRight, Info, TriangleAlert } from 'lucide-react';
 import { ROUTES } from '../../app/router';
 import type { RadioInfo, WirelessMode, WirelessSecurityMode } from '../../lib/freshtomato-client';
+import { useUi } from '../../app/ui';
 import { useWifi } from '../../hooks/useWifi';
 import { routerService } from '../../services/routerService';
 import { Button } from '../common/Button';
@@ -19,6 +20,7 @@ interface Props {
 
 export function WifiConfigPanel({ radio, onClose }: Props) {
   const { applyRadioSettings } = useWifi();
+  const advanced = useUi((s) => s.advanced);
   const [mode, setMode] = useState<WirelessMode>('ap');
   const [ssid, setSsid] = useState('');
   const [channel, setChannel] = useState('0');
@@ -165,16 +167,18 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
         <summary>
           <ChevronRight size={16} aria-hidden /> Advanced
         </summary>
-        <SelectField
-          label="Cipher"
-          value={crypto}
-          onChange={(e) => setCrypto(e.target.value as 'aes' | 'tkip' | 'tkip+aes')}
-          options={[
-            { value: 'aes', label: 'AES (CCMP)' },
-            { value: 'tkip', label: 'TKIP (legacy)' },
-            { value: 'tkip+aes', label: 'TKIP + AES' },
-          ]}
-        />
+        {advanced && (
+          <SelectField
+            label="Cipher"
+            value={crypto}
+            onChange={(e) => setCrypto(e.target.value as 'aes' | 'tkip' | 'tkip+aes')}
+            options={[
+              { value: 'aes', label: 'AES (CCMP)' },
+              { value: 'tkip', label: 'TKIP (legacy)' },
+              { value: 'tkip+aes', label: 'TKIP + AES' },
+            ]}
+          />
+        )}
         <dl className="kv" style={{ marginTop: 12 }}>
           <dt>Interface</dt>
           <dd className="mono">{radio.ifname}</dd>

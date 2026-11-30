@@ -1,11 +1,12 @@
 import { Menu, Router, Settings, TriangleAlert } from 'lucide-react';
-import { ui } from '../../app/ui';
+import { ui, useUi } from '../../app/ui';
 import { useRouter } from '../../hooks/useRouter';
 import { Link } from '../common/Link';
 import { ConnectionBadge } from '../router/ConnectionBadge';
 
 export function TopBar() {
   const { pending } = useRouter();
+  const advanced = useUi((s) => s.advanced);
   return (
     <header className="topbar">
       <button type="button" className="icon-btn menu-btn" aria-label="Open navigation" onClick={() => ui.set({ navOpen: true })}>
@@ -37,6 +38,15 @@ export function TopBar() {
             <span className="pill-text">Unsaved changes</span>
           </button>
         )}
+        <button
+          type="button"
+          className="btn btn--sm"
+          aria-pressed={advanced}
+          title={advanced ? 'Showing all settings' : 'Showing essential settings only'}
+          onClick={() => ui.set({ advanced: !advanced })}
+        >
+          {advanced ? 'Advanced' : 'Basic'}
+        </button>
         <ConnectionBadge />
         <button type="button" className="icon-btn settings-btn" aria-label="Router connection settings" onClick={() => ui.set({ connectionOpen: true })}>
           <Settings size={19} />
