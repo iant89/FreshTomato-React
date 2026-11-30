@@ -45,16 +45,16 @@ Requirements: **Node.js 18+** and npm.
 ```bash
 git clone https://github.com/iant89/FreshTomato-React.git
 cd FreshTomato-React
-./scripts/start-freshtomato-react.sh
+./scripts/start-ft-react.sh
 ```
 
 The launcher checks requirements, installs dependencies, checks that the router answers, and starts the dev server. Useful options:
 
 ```bash
-./scripts/start-freshtomato-react.sh --router http://192.168.1.1   # proxy target (default http://10.251.1.1)
-./scripts/start-freshtomato-react.sh --host                         # reachable from other devices on your LAN
-./scripts/start-freshtomato-react.sh --zip FreshTomato-React-v2.6.4.zip   # run a release zip in ~/FreshTomato-React/<version>
-./scripts/start-freshtomato-react.sh --help
+./scripts/start-ft-react.sh --router http://192.168.1.1   # proxy target (default http://10.251.1.1)
+./scripts/start-ft-react.sh --host                         # reachable from other devices on your LAN
+./scripts/start-ft-react.sh --zip FreshTomato-React-v2.6.4.zip   # run a release zip in ~/FreshTomato-React/<version>
+./scripts/start-ft-react.sh --help
 ```
 
 Or run the steps yourself:
@@ -71,7 +71,7 @@ The UI starts in **simulator** mode. To use a real router, open **Router Connect
 
 | Script | Purpose |
 |---|---|
-| `scripts/start-freshtomato-react.sh` | Install and launch the dev server from a checkout or a release zip |
+| `scripts/start-ft-react.sh` | Install and launch the dev server from a checkout or a release zip |
 | `scripts/nvram-selftest.ts` | 140 checks against a fake router (NVRAM validation, write paths, parsers, spectrum scoring) |
 | `scripts/check-nvram-dump.ts` | Analyse an `nvram show` dump from your router |
 | `scripts/gen-nvram-doc.ts` | Regenerate `docs/NVRAM-KEYS.md` from the key registry |
