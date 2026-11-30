@@ -53,7 +53,11 @@ const PENDING_PREFIX = 'ft.pending:';
 const DEFAULTS_KEY = 'ft.connection.defaults';
 
 const STATUS_INTERVAL = 8_000;
-const DEVICES_INTERVAL = 20_000;
+const DEVICES_INTERVAL = 30_000;
+/** Rules, Wi-Fi radios and LAN settings: changed outside the app now and then, so a slow silent refresh */
+const SLOW_INTERVAL = 60_000;
+/** The internet reachability ping runs on the router, so it is checked less often than the rest */
+const INTERNET_CHECK_INTERVAL = 30_000;
 const TRAFFIC_POINTS = 60;
 const MAX_RULE_SLOTS = 50;
 
@@ -121,7 +125,10 @@ class RouterService {
   private writeBuffer: string[] = [];
   private statusTimer: number | null = null;
   private devicesTimer: number | null = null;
+  private slowTimer: number | null = null;
   private statusInFlight = false;
+  private devicesInFlight = false;
+  private lastInternetCheck = 0;
   private statusParseReported = false;
   private connectSeq = 0;
 
@@ -157,7 +164,9 @@ class RouterService {
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible' && this.state.status === 'connected') {
-          void this.refreshStatus();
+          void this.refreshStatus(false, true);
+          void this.refreshDevices(true);
+          void this.refreshSlow();
         }
       });
     }
@@ -332,12 +341,21 @@ class RouterService {
     this.devicesTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void this.refreshDevices(true);
     }, DEVICES_INTERVAL);
+    this.slowTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void this.refreshSlow();
+    }, SLOW_INTERVAL);
   }
 
   private stopPolling() {
     if (this.statusTimer) window.clearInterval(this.statusTimer);
     if (this.devicesTimer) window.clearInterval(this.devicesTimer);
-    this.statusTimer = this.devicesTimer = null;
+    if (this.slowTimer) window.clearInterval(this.slowTimer);
+    this.statusTimer = this.devicesTimer = this.slowTimer = null;
+  }
+
+  /** Silent refresh of data that changes rarely; the Wi-Fi, Access and Network pages keep their current view. */
+  private refreshSlow() {
+    return Promise.all([this.refreshRadios(true), this.refreshRules(true), this.refreshLan(true)]);
   }
 
   // ---------------------------------------------------------------------------
@@ -347,11 +365,14 @@ class RouterService {
   private pendingSystem: { cpuPercent: number | null; snapshot: Awaited<ReturnType<RouterApi['getSystemSnapshot']>> } | null = null;
 
   /** Status poll: CPU, memory, temperature, WAN, traffic. Throws only when `throwOnError`. */
-  async refreshStatus(throwOnError = false): Promise<void> {
+  async refreshStatus(throwOnError = false, forceInternet = false): Promise<void> {
     if (this.statusInFlight) return;
     this.statusInFlight = true;
     try {
-      const snap = await this.api.getSystemSnapshot();
+      const now = Date.now();
+      const checkInternet = forceInternet || now - this.lastInternetCheck >= INTERNET_CHECK_INTERVAL;
+      const snap = await this.api.getSystemSnapshot({ internet: checkInternet });
+      if (checkInternet) this.lastInternetCheck = now;
 
       let cpuPercent: number | null = null;
       if (snap.cpuTicks && this.lastCpu) {
@@ -379,7 +400,7 @@ class RouterService {
       this.set({
         wan: snap.wan,
         // Our ping check first; FreshTomato's own WAN state if the ping couldn't run
-        internetUp: snap.internetReachable ?? snap.status?.wan.up ?? null,
+        internetUp: checkInternet ? (snap.internetReachable ?? snap.status?.wan.up ?? null) : this.state.internetUp,
         live: snap.status ?? null,
         traffic,
         lastSync: Date.now(),
@@ -458,6 +479,9 @@ class RouterService {
   }
 
   async refreshDevices(silent = false): Promise<void> {
+    // Skip a poll while the previous one is still running, so slow replies cannot pile up
+    if (this.devicesInFlight) return;
+    this.devicesInFlight = true;
     if (!silent || this.state.devicesState !== 'ready') this.set({ devicesState: 'loading' });
     try {
       const [devices, assoc] = await Promise.all([
@@ -471,11 +495,13 @@ class RouterService {
     } catch (err) {
       this.set({ devicesState: this.state.devices.length ? 'ready' : 'error' });
       if (!silent) this.reportError(err, 'Couldn’t load clients');
+    } finally {
+      this.devicesInFlight = false;
     }
   }
 
-  async refreshRadios(): Promise<void> {
-    this.set({ radiosState: 'loading' });
+  async refreshRadios(silent = false): Promise<void> {
+    if (!silent || this.state.radiosState !== 'ready') this.set({ radiosState: 'loading' });
     try {
       const [radios, bandSteering] = await Promise.all([
         this.api.listRadios(),
@@ -485,29 +511,33 @@ class RouterService {
       this.applySystem();
       this.rebuildDevices();
     } catch (err) {
+      // A silent background refresh keeps the data on screen and says nothing
+      if (silent) return this.set({ radiosState: this.state.radiosState === 'ready' ? 'ready' : 'error' });
       this.set({ radiosState: 'error' });
       this.reportError(err, 'Couldn’t load Wi-Fi settings');
     }
   }
 
-  async refreshRules(): Promise<void> {
-    this.set({ rulesState: 'loading' });
+  async refreshRules(silent = false): Promise<void> {
+    if (!silent || this.state.rulesState !== 'ready') this.set({ rulesState: 'loading' });
     try {
       const rules = await this.api.listAccessRules();
       this.set({ rules, rulesState: 'ready' });
       this.rebuildDevices();
     } catch (err) {
+      if (silent) return this.set({ rulesState: this.state.rulesState === 'ready' ? 'ready' : 'error' });
       this.set({ rulesState: 'error' });
       this.reportError(err, 'Couldn’t load access rules');
     }
   }
 
-  async refreshLan(): Promise<void> {
-    this.set({ lanState: 'loading' });
+  async refreshLan(silent = false): Promise<void> {
+    if (!silent || this.state.lanState !== 'ready') this.set({ lanState: 'loading' });
     try {
       const lan = await this.api.getLanConfig();
       this.set({ lan, lanState: 'ready' });
     } catch (err) {
+      if (silent) return this.set({ lanState: this.state.lanState === 'ready' ? 'ready' : 'error' });
       this.set({ lanState: 'error' });
       this.reportError(err, 'Couldn’t load network settings');
     }
