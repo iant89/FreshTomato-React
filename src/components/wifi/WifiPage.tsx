@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useUi } from '../../app/ui';
 import { Activity, ArrowRight, RefreshCw, Repeat, Settings2, Split, Wifi } from 'lucide-react';
 import { navigate, ROUTES } from '../../app/router';
 import type { RadioInfo } from '../../lib/freshtomato-client';
@@ -18,6 +19,7 @@ import { channelLabel, modeLabel, radioTitle, scanSelection, securityLabel } fro
 
 export function WifiPage() {
   const wifi = useWifi();
+  const advanced = useUi((s) => s.advanced);
   const { physical, virtual, state, anyEnabled, bandSteering, staRadio } = wifi;
   const [editing, setEditing] = useState<RadioInfo | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
@@ -122,7 +124,7 @@ export function WifiPage() {
       <h2 className="section-title">Features</h2>
       <Card>
         <div className="rows">
-          {bandSteering !== null && (
+          {bandSteering !== null && advanced && (
           <div className="row">
             <div className="row-label">
               <span className="flex items-center gap-8">

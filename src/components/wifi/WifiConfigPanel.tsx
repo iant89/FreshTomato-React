@@ -113,7 +113,7 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
         </div>
       </div>
 
-      {!radio.isVirtual && (
+      {advanced && !radio.isVirtual && (
         <SelectField
           label="Mode"
           value={mode}
@@ -129,6 +129,7 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
 
       <TextField label={mode === 'sta' ? 'Upstream network (SSID)' : 'Network name (SSID)'} value={ssid} onChange={(e) => setSsid(e.target.value)} error={ssidError} maxLength={32} autoComplete="off" spellCheck={false} />
 
+      {advanced && (
       <SelectField
         label="Channel"
         value={channel}
@@ -145,7 +146,8 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
                 : `Channels the radio allows for its country setting at ${widthLabel}.`
         }
       />
-      {channelInvalid && (
+      )}
+      {advanced && channelInvalid && (
         <Callout tone="warning" icon={<TriangleAlert size={16} />}>
           Channel {channel} isn’t allowed at {widthLabel}. Pick another channel or Auto.
         </Callout>
