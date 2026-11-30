@@ -165,6 +165,45 @@ is_checkout() {
   [[ -f "$root/package.json" ]] && grep -q "\"name\": *\"$PACKAGE_NAME\"" "$root/package.json"
 }
 
+# ── release-zip discovery ──────────────────────────────────────────────────────
+
+# Prints the version a zip contains, or nothing if it isn't a $PACKAGE_NAME release.
+zip_version() {
+  local zip="$1" entry name version
+  entry="$(unzip -Z1 "$zip" 2>/dev/null | grep -E '^([^/]+/)?package\.json$' | head -n 1 || true)"
+  [[ -n "$entry" ]] || return 0
+  read -r name version < <(unzip -p "$zip" "$entry" 2>/dev/null \
+    | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);process.stdout.write(`${j.name} ${j.version}`)}catch{}})' 2>/dev/null) || true
+  [[ "$name" == "$PACKAGE_NAME" && -n "$version" ]] && printf '%s\n' "$version"
+  return 0
+}
+
+# Prints every version folder under INSTALL_ROOT that holds a package.json.
+extracted_versions() {
+  local dir name
+  [[ -d "$INSTALL_ROOT" ]] || return 0
+  for dir in "$INSTALL_ROOT"/*/; do
+    dir="${dir%/}"; name="${dir##*/}"
+    [[ "$name" =~ ^[0-9]+(\.[0-9]+)*$ && -f "$dir/package.json" ]] && printf '%s\n' "$name"
+  done
+  return 0
+}
+
+# Succeeds when version $1 is strictly newer than $2.
+version_gt() {
+  [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" == "$1" ]]
+}
+
+# Yes/no prompt. Non-interactive runs always answer no, so nothing is built, extracted or deleted unasked.
+ask_yes_no() {
+  local question="$1" default="$2" reply="" hint
+  [[ -t 0 ]] || return 1
+  if [[ "$default" == Y ]]; then hint="Y/n"; else hint="y/N"; fi
+  read -r -p "      ? ${question} [${hint}] " reply || reply=""
+  reply="${reply:-$default}"
+  [[ "$reply" =~ ^[Yy]([Ee][Ss])?$ ]]
+}
+
 resolve_source() {
   step "Locating source"
   local repo_root
@@ -185,43 +224,105 @@ resolve_source() {
     return
   fi
 
-  if [[ -z "$ZIP_FILE" ]]; then
-    # All release zips, newest version first; legacy freshtomato-ui*.zip names are still recognised
-    local -a found=() zips=()
-    local f i choice="" label
-    shopt -s nullglob nocaseglob
-    found=("$DOWNLOADS_DIR"/freshtomato-react*.zip "$DOWNLOADS_DIR"/freshtomato-ui*.zip)
-    shopt -u nullglob nocaseglob
-    [[ ${#found[@]} -gt 0 ]] || fail 4 "No $PROJECT_NAME*.zip found in $DOWNLOADS_DIR. Pass one with --zip FILE."
-    mapfile -t zips < <(printf '%s\n' "${found[@]}" | sort -Vr -u)
+  # An explicit zip always wins: extract it and launch it.
+  if [[ -n "$ZIP_FILE" ]]; then
+    [[ -f "$ZIP_FILE" ]] || fail 4 "Zip not found: $ZIP_FILE"
+    ok "Using release zip"
+    detail "Zip" "$ZIP_FILE"
+    extract_zip
+    return
+  fi
 
-    if (( ${#zips[@]} == 1 )); then
-      ZIP_FILE="${zips[0]}"
-    elif [[ -t 0 ]]; then
-      info "Found ${#zips[@]} release zips in $DOWNLOADS_DIR (newest first):"
-      i=1
-      for f in "${zips[@]}"; do
-        label=""
-        (( i == 1 )) && label="  ${C_DIM}(newest)${C_RESET}"
-        printf '      %s%d)%s %s%s\n' "$C_BOLD" "$i" "$C_RESET" "$(basename "$f")" "$label"
-        i=$((i + 1))
-      done
-      while true; do
-        read -r -p "      ? Launch which version? [1] " choice || choice=""
-        choice="${choice:-1}"
-        if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#zips[@]} )); then break; fi
-        warn "Enter a number from 1 to ${#zips[@]}, or press Enter for the newest."
-      done
-      ZIP_FILE="${zips[$((choice - 1))]}"
-    else
-      ZIP_FILE="${zips[0]}"
-      info "Not running interactively; using the newest of ${#zips[@]} zips"
+  resolve_from_downloads
+}
+
+# Scans Downloads and the install root, then decides what to build and launch.
+resolve_from_downloads() {
+  local -a found=() entries=() zips=() versions=() extracted=() pending_zips=() pending_versions=()
+  local f v i choice line newest_zip newest_extracted label is_extracted
+
+  shopt -s nullglob nocaseglob
+  found=("$DOWNLOADS_DIR"/freshtomato-react*.zip "$DOWNLOADS_DIR"/freshtomato-ui*.zip)
+  shopt -u nullglob nocaseglob
+
+  for f in "${found[@]}"; do
+    v="$(zip_version "$f")"
+    [[ -n "$v" ]] && entries+=("$v"$'\t'"$f")
+  done
+  if (( ${#entries[@]} > 0 )); then
+    mapfile -t entries < <(printf '%s\n' "${entries[@]}" | sort -t $'\t' -k1,1Vr)
+  fi
+  for line in "${entries[@]}"; do
+    versions+=("${line%%$'\t'*}"); zips+=("${line#*$'\t'}")
+  done
+
+  mapfile -t extracted < <(extracted_versions | sort -V)
+  newest_extracted=""
+  (( ${#extracted[@]} > 0 )) && newest_extracted="${extracted[${#extracted[@]}-1]}"
+  newest_zip="${versions[0]:-}"
+
+  info "Found ${#zips[@]} release zip(s) in $DOWNLOADS_DIR and ${#extracted[@]} extracted version(s) in $INSTALL_ROOT"
+
+  # 1. Is an extracted build newer than the latest zip? Offer to build and launch it.
+  if [[ -n "$newest_zip" && -n "$newest_extracted" ]] && version_gt "$newest_extracted" "$newest_zip"; then
+    warn "Extracted version $newest_extracted is newer than the latest zip ($newest_zip)"
+    if ask_yes_no "Build and launch $newest_extracted?" Y; then
+      PROJECT_DIR="$INSTALL_ROOT/$newest_extracted"
+      ok "Launching extracted version $newest_extracted"
+      detail "Folder" "$PROJECT_DIR"
+      return
     fi
   fi
-  [[ -f "$ZIP_FILE" ]] || fail 4 "Zip not found: $ZIP_FILE"
-  ok "Using release zip"
-  detail "Zip" "$ZIP_FILE"
-  extract_zip
+
+  # 2. Zips that haven't been extracted yet, newest first.
+  for i in "${!zips[@]}"; do
+    is_extracted=false
+    for v in "${extracted[@]}"; do [[ "$v" == "${versions[$i]}" ]] && is_extracted=true; done
+    $is_extracted || { pending_zips+=("${zips[$i]}"); pending_versions+=("${versions[$i]}"); }
+  done
+
+  if (( ${#pending_zips[@]} > 0 )); then
+    info "Zips not yet extracted (newest first):"
+    for i in "${!pending_zips[@]}"; do
+      label=""
+      (( i == 0 )) && label="  ${C_DIM}(newest)${C_RESET}"
+      printf '      %s%d)%s %s  %s%s\n' "$C_BOLD" "$((i + 1))" "$C_RESET" "$(basename "${pending_zips[$i]}")" "${pending_versions[$i]}" "$label"
+    done
+  fi
+
+  if (( ${#pending_zips[@]} > 0 )) && [[ -t 0 ]]; then
+    while true; do
+      read -r -p "      ? Extract which one? [1] (number, or n to skip) " choice || choice="n"
+      choice="${choice:-1}"
+      if [[ "$choice" =~ ^[Nn]$ ]]; then choice=""; break; fi
+      if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#pending_zips[@]} )); then break; fi
+      warn "Enter a number from 1 to ${#pending_zips[@]}, or n to skip."
+    done
+    if [[ -n "$choice" ]]; then
+      ZIP_FILE="${pending_zips[$((choice - 1))]}"
+      ok "Extracting $(basename "$ZIP_FILE")"
+      extract_zip
+      # 3. Offer to delete the archive now that it is extracted.
+      if ask_yes_no "Delete $(basename "$ZIP_FILE") now that it is extracted?" N; then
+        rm -f "$ZIP_FILE"
+        ok "Deleted $(basename "$ZIP_FILE")"
+      else
+        info "Kept $(basename "$ZIP_FILE")"
+      fi
+      return
+    fi
+  elif (( ${#pending_zips[@]} > 0 )); then
+    info "Not running interactively; not extracting ${pending_zips[0]##*/}"
+  fi
+
+  # 4. Launch the newest extracted build.
+  if [[ -n "$newest_extracted" ]]; then
+    PROJECT_DIR="$INSTALL_ROOT/$newest_extracted"
+    ok "Launching extracted version $newest_extracted"
+    detail "Folder" "$PROJECT_DIR"
+    return
+  fi
+  fail 4 "Nothing to launch: no extracted version in $INSTALL_ROOT. Run interactively to extract a zip from $DOWNLOADS_DIR, or pass --zip FILE."
 }
 
 extract_zip() {
