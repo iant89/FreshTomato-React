@@ -4,6 +4,7 @@ import { useOverlay } from '../common/Overlay';
 import { useRouter, useRouterState } from '../../hooks/useRouter';
 import { Button } from '../common/Button';
 import { StatusText } from '../common/Badge';
+import { resolveRouterUrl } from '../../lib/router-url';
 import { connectionLabel, connectionTone } from './ConnectionBadge';
 import { createPortal } from 'react-dom';
 
@@ -12,12 +13,11 @@ export function RouterStatus() {
   const open = useUi((s) => s.statusOpen);
   const close = () => ui.set({ statusOpen: false });
   const ref = useOverlay(open, close);
-  const { settings, status, isSimulator, rebooting, lastSync, error, service } = useRouter();
+  const { settings, status, rebooting, lastSync, error, service } = useRouter();
   const system = useRouterState((s) => s.system);
-  const lan = useRouterState((s) => s.lan);
   if (!open) return null;
 
-  const address = isSimulator ? lan?.ipaddr ?? '192.168.1.1' : settings.baseUrl;
+  const address = resolveRouterUrl(settings.baseUrl);
   return createPortal(
     <>
       <div className="popover-backdrop" onClick={close} aria-hidden />
@@ -35,10 +35,10 @@ export function RouterStatus() {
             <dt>Address</dt>
             <dd className="mono">{address}</dd>
             <dt>Connection</dt>
-            <dd>{isSimulator ? 'Simulator' : 'Live Router'}</dd>
+            <dd>Live Router</dd>
             <dt>Status</dt>
             <dd>
-              <StatusText tone={connectionTone(status, isSimulator, rebooting)}>{connectionLabel(status, isSimulator, rebooting)}</StatusText>
+              <StatusText tone={connectionTone(status, rebooting)}>{connectionLabel(status, rebooting)}</StatusText>
             </dd>
           </dl>
           {error && status === 'error' && (

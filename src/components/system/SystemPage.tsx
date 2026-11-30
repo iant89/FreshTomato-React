@@ -4,6 +4,7 @@ import { ROUTES } from '../../app/router';
 import { ui } from '../../app/ui';
 import { useRouter } from '../../hooks/useRouter';
 import { useRouterStatus } from '../../hooks/useRouterStatus';
+import { displayRouterAddress } from '../../lib/router-url';
 import { formatBytes, formatTemp, formatUptime } from '../../services/format';
 import { Button } from '../common/Button';
 import { Card, CardHead, PageHeader, Row } from '../common/Card';
@@ -15,7 +16,7 @@ import { Toggle } from '../common/Toggle';
 import { BackupPanel } from './BackupPanel';
 
 export function SystemPage() {
-  const { service, settings, rebooting, isSimulator, status } = useRouter();
+  const { service, settings, rebooting, status } = useRouter();
   const { system, live } = useRouterStatus();
   const [confirmReboot, setConfirmReboot] = useState(false);
 
@@ -110,7 +111,7 @@ export function SystemPage() {
           <div className="row">
             <div className="row-label">
               <span>Router connection</span>
-              <span className="row-hint">{isSimulator ? 'Simulator' : `Live router at ${settings.baseUrl}`}</span>
+              <span className="row-hint">{`Router at ${displayRouterAddress(settings.baseUrl)}`}</span>
             </div>
             <Button size="sm" onClick={() => ui.set({ connectionOpen: true })}>
               Change

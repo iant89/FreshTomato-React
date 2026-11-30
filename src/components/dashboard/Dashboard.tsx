@@ -9,7 +9,7 @@ import { TrafficCard } from './TrafficCard';
 import { WifiSummary } from './WifiSummary';
 
 export function Dashboard() {
-  const { status, rebooting, isSimulator } = useRouter();
+  const { status, rebooting } = useRouter();
   const { internetUp } = useRouterStatus();
 
   let line = 'Router is running normally.';
@@ -23,10 +23,7 @@ export function Dashboard() {
       <header className="page-header" style={{ marginBottom: 6 }}>
         <div>
           <h1 className="page-title">{greeting()}</h1>
-          <p className="page-desc">
-            {line}
-            {isSimulator && status === 'connected' ? ' (simulated data)' : ''}
-          </p>
+          <p className="page-desc">{line}</p>
         </div>
       </header>
       <SystemHealthCard />

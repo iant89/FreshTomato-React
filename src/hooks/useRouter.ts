@@ -22,7 +22,6 @@ export function useRouter() {
     pending,
     rebooting,
     lastSync,
-    isSimulator: settings.mode === 'simulator',
     service: routerService,
   };
 }

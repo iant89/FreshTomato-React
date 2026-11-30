@@ -156,8 +156,19 @@ export function toFriendlyError(err: unknown, timeoutMs: number, fallbackTitle =
   if (status && status >= 500) {
     return { title: 'Router error', message: 'The router reported an internal error. Try again in a moment.', technical };
   }
-  if (err instanceof TypeError && /fetch|network/i.test(msg)) {
-    return { title: 'Unable to reach router', message: 'Check the router address and that the dev proxy (or router) is reachable from this browser.', technical };
+  if (status === 502 || status === 504) {
+    return {
+      title: 'Router not reachable',
+      message: 'The address answered, but nothing is serving the FreshTomato interface there. Check the IP address, the port (the default is 80), and that the router is on and reachable from this computer.',
+      technical,
+    };
+  }
+  if (err instanceof TypeError && /fetch|network|load failed/i.test(msg)) {
+    return {
+      title: 'Unable to reach router',
+      message: 'Check the router address, that the router is on, and that this interface is allowed to reach it.',
+      technical,
+    };
   }
   if (/_http_id/.test(msg)) {
     return { title: 'Session token not found', message: 'Could not detect the router’s HTTP ID. Enter it manually in Router Connection.', technical };

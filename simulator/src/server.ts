@@ -438,9 +438,10 @@ Options:
   -h, --help            Show this help
 
 Connect the UI:
-  1) Via the Vite proxy (default UI config):   ROUTER_URL=http://localhost:8123 npm run dev
-     then use connection mode "Live router" with base URL /api/router
-  2) Direct: run the UI anywhere and use base URL http://<this-host>:8123
+  1) Direct (recommended): in Router Connection enter the router IP address
+     localhost:8123  (or <this-host>:8123), user root, your password
+  2) Via the Vite proxy: ROUTER_URL=http://localhost:8123 npm run dev
+     and leave the Router IP Address field empty (= /api/router)
 
 Config UI is served at http://localhost:8123/ (build it with npm run sim:build).
 `;
@@ -461,9 +462,9 @@ async function main(): Promise<void> {
   console.log(`  Router endpoint : ${base}          (user: ${args.username ?? 'root'}, pass: ${args.password ?? 'admin'})`);
   console.log(`  Config UI       : ${base}/`);
   console.log(`  Control API     : ${base}/__sim__/api/config`);
-  console.log(`\n  In the FreshTomato-React UI, connect with:`);
-  console.log(`    ROUTER_URL=${base} npm run dev   →  Live router, base URL /api/router`);
-  console.log(`  or directly with base URL ${base}\n`);
+  console.log(`\n  In the FreshTomato-React UI, enter this Router IP Address:`);
+  console.log(`    localhost:${handle.port}`);
+  console.log(`  (or point the dev proxy here: ROUTER_URL=${base} npm run dev,\n   then leave the address empty)\n`);
 }
 
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]).endsWith(path.join('simulator', 'src', 'server.ts'));

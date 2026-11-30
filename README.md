@@ -2,7 +2,7 @@
 
 A modern, GL.iNet-inspired web interface for routers running [FreshTomato](https://freshtomato.org/) firmware, built with React, TypeScript and Vite.
 
-It talks to the router through FreshTomato's own endpoints (`shell.cgi`, `tomato.cgi`, `status-data.jsx`) via the bundled `FreshTomatoClient` library, and includes two simulators so every page works with no router attached: a built-in one-click simulator mode, and a [standalone simulator server](docs/SIMULATOR.md) with a React configuration console whose data fluctuates live.
+It talks to the router through FreshTomato's own endpoints (`shell.cgi`, `tomato.cgi`, `status-data.jsx`) via the bundled `FreshTomatoClient` library. For development without hardware there is a [standalone simulator server](docs/SIMULATOR.md) — a separate process that speaks the router's wire protocol, plus a React configuration console whose data fluctuates live.
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
@@ -36,7 +36,7 @@ It talks to the router through FreshTomato's own endpoints (`shell.cgi`, `tomato
   <img src="docs/screenshots/mobile-spectrum-analyzer.png" alt="Mobile spectrum analyzer" width="240">
 </p>
 
-All screenshots use the built-in simulator.
+All screenshots were taken against the standalone simulator server.
 
 ## Quick start
 
@@ -65,14 +65,13 @@ ROUTER_URL=http://192.168.1.1 npm run dev   # dev server; proxies /api/router to
 npm run build                               # type-check + production build (relative paths, deployable as static files)
 ```
 
-The UI starts in **simulator** mode. To use a real router, open **Router Connection** (gear icon), choose **Live Router**, keep `/api/router`, enter your router credentials, then **Connect & Sync**.
+On first load the UI opens the **Router Connection** dialog. Enter the router's **IP Address** (for example `192.168.1.1`, or `192.168.1.1:8080` when the web interface is not on port 80) together with your credentials, then press **Connect & Sync**. While running on the Vite dev server the address is reached through the dev server (`/ft-router/<address>`), because a router sends no CORS headers; a production build talks to the address directly. Leave the address empty to use the relative `/api/router` path instead — the Vite dev proxy (see `ROUTER_URL` below), or the router itself when the interface is hosted on it.
 
 ## Standalone FreshTomato Simulator
 
-Besides the built-in one-click simulator mode, the repo ships a **standalone
-simulator server** that pretends to *be* a FreshTomato router on the wire — the
-UI connects to it in **Live Router** mode and exercises the exact same code paths
-as real hardware (Basic auth, `_http_id`, `shell.cgi`, `tomato.cgi`,
+The repo ships a **standalone simulator server** that pretends to *be* a
+FreshTomato router on the wire — point the UI's **Router IP Address** at it and
+every page exercises the exact same code paths as real hardware (Basic auth, `_http_id`, `shell.cgi`, `tomato.cgi`,
 `status-data.jsx`). Its **React configuration console** lets you shape the
 network and make the data fluctuate: traffic, CPU, memory, temperatures, signal
 strengths, client churn and WAN stability all wander according to per-metric
@@ -80,7 +79,9 @@ fluctuation specs.
 
 ```bash
 npm run sim                                  # simulator + config console at :8123
-ROUTER_URL=http://localhost:8123 npm run dev # UI connected to it
+npm run dev                                  # then enter localhost:8123 in Router Connection
+                                             # (or: ROUTER_URL=http://localhost:8123 npm run dev
+                                             #  and leave the address empty to use the proxy)
 npm run sim:smoke                            # ~80 end-to-end checks (real client vs simulator)
 npm run sim:capture -- --url http://192.168.1.1 --password <pw>  # record a real router
 ```
@@ -172,12 +173,12 @@ npx tsx scripts/gen-nvram-doc.ts      # refresh docs/NVRAM-KEYS.md
 ## Architecture
 
 ```
-React component → hook (src/hooks) → routerService (src/services) → FreshTomatoClient | FreshTomatoSimulator → router
+React component → hook (src/hooks) → routerService (src/services) → FreshTomatoClient → router
 ```
 
 - `src/lib/freshtomato-client.ts`: the existing client, extended (see below).
 - `src/lib/nvram-schema.ts`: NVRAM registry and validators.
-- `src/lib/freshtomato-simulator.ts`: in-memory router implementing the same `RouterApi` and the same NVRAM validation.
+- `src/lib/router-url.ts`: turns the address typed into **Router Connection** into the base URL the client uses (bare IPs, `host:port`, full URLs, or a path such as `/api/router`), and validates it.
 - `src/services/routerService.ts`: the only module that calls the router. It handles connection, polling (status 5–8 s, clients 20 s, paused when the tab is hidden), pending changes, toasts and friendly errors.
 - `src/components/*`: pages and shared components; styling is in `src/styles/global.css` (plain CSS tokens, no Tailwind).
 - Routing is hash-based (`#/wifi`), so the build works as static files.
