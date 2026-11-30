@@ -188,6 +188,15 @@ export function parsePortForwardRules(raw: string): PortForwardRule[] {
     });
 }
 
+export interface FirewallSettings {
+  dmzEnabled: boolean;
+  dmzHost: string;
+  /** Whether the router blocks WAN access (block_wan) */
+  blockWan: boolean;
+  /** Per-radio MAC filter mode: disabled, allow or deny */
+  macModes: string[];
+}
+
 export interface StaticLease {
   mac: string;
   ip: string;

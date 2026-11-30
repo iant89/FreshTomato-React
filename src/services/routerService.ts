@@ -19,6 +19,7 @@ import {
   type CommandResult,
   type LanConfigUpdate,
   type PortForwardRule,
+  type FirewallSettings,
   type StaticLease,
   parsePortForwardRules,
   parseStaticLeases,
@@ -807,6 +808,20 @@ class RouterService {
     );
     await this.refreshRadios();
     return Boolean(res);
+  }
+
+  async getFirewallSettings(): Promise<FirewallSettings | null> {
+    try {
+      const v = await this.api.getNvramValues(['dmz_enable', 'dmz_ipaddr', 'block_wan', 'wl0_macmode', 'wl1_macmode']);
+      return {
+        dmzEnabled: v.dmz_enable === '1',
+        dmzHost: v.dmz_ipaddr ?? '',
+        blockWan: v.block_wan === '1',
+        macModes: [v.wl0_macmode, v.wl1_macmode].filter((m): m is string => Boolean(m)),
+      };
+    } catch {
+      return null;
+    }
   }
 
   async getStaticLeases(): Promise<StaticLease[] | null> {
