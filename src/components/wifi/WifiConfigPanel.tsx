@@ -168,11 +168,11 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
         <SelectField
           label="Cipher"
           value={crypto}
-          onChange={(e) => setCrypto(e.target.value as ‘aes’ | ‘tkip’ | ‘tkip+aes’)}
+          onChange={(e) => setCrypto(e.target.value as 'aes' | 'tkip' | 'tkip+aes')}
           options={[
-            { value: ‘aes’, label: ‘AES (CCMP)’ },
-            { value: ‘tkip’, label: ‘TKIP (legacy)’ },
-            { value: ‘tkip+aes’, label: ‘TKIP + AES’ },
+            { value: 'aes', label: 'AES (CCMP)' },
+            { value: 'tkip', label: 'TKIP (legacy)' },
+            { value: 'tkip+aes', label: 'TKIP + AES' },
           ]}
         />
         <dl className="kv" style={{ marginTop: 12 }}>

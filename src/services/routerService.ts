@@ -766,7 +766,7 @@ class RouterService {
 
   async applyRadioSettings(
     radio: RadioInfo,
-    form: { mode: WirelessMode; ssid: string; channel: string; securityMode: WirelessSecurityMode; wpaKey?: string; crypto?: ‘aes’ | ‘tkip’ | ‘tkip+aes’; enabled: boolean }
+    form: { mode: WirelessMode; ssid: string; channel: string; securityMode: WirelessSecurityMode; wpaKey?: string; crypto?: 'aes' | 'tkip' | 'tkip+aes'; enabled: boolean }
   ): Promise<boolean> {
     const label = radio.isVirtual ? radio.ssid : radio.band;
     const modeChanged = form.mode !== radio.mode;
@@ -797,7 +797,7 @@ class RouterService {
         }
         return true;
       },
-      { success: ‘Wi-Fi settings applied’, errorTitle: ‘Couldn’t apply Wi-Fi settings’, pending: [‘wireless’, `${label} settings`] }
+      { success: 'Wi-Fi settings applied', errorTitle: 'Couldn’t apply Wi-Fi settings', pending: ['wireless', `${label} settings`] }
     );
     await this.refreshRadios();
     return Boolean(res);
