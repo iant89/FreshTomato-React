@@ -31,6 +31,7 @@ import { DEFAULT_ROUTER_PATH, proxyRawRouterUrl, resolveRouterUrl } from '../lib
 import { inferDeviceType, isAlwaysRule, prettifyRuleName, ruleTargets, toFriendlyError } from './format';
 import type {
   ClientDevice,
+  ConnectionDefaults,
   ConnectionSettings,
   DeviceAlias,
   DiagnosticTool,
@@ -48,6 +49,8 @@ const PASSWORD_KEY = 'ft.connection.password';
 const ALIASES_KEY = 'ft.deviceAliases';
 const MANUAL_KEY = 'ft.manualDevices';
 const PENDING_PREFIX = 'ft.pending:';
+/** Which defaults the dev launcher applied last, so a reload can tell "untouched" from "edited" */
+const DEFAULTS_KEY = 'ft.connection.defaults';
 
 const STATUS_INTERVAL = 8_000;
 const DEVICES_INTERVAL = 20_000;
@@ -205,6 +208,27 @@ class RouterService {
     } catch {
       /* ignore */
     }
+  }
+
+  /**
+   * Pre-fills the connection from the environment (the dev launcher points the UI
+   * at the local simulator this way) and reports whether the UI should connect on
+   * its own. It only applies while the saved settings are the ones it applied
+   * last time, so a router address the user typed in Router Connection is never
+   * overwritten by a reload.
+   */
+  applyDefaults(defaults: ConnectionDefaults): boolean {
+    const saved = readJson<Partial<ConnectionSettings> | null>(local, SETTINGS_KEY, null);
+    const applied = readJson<Partial<ConnectionDefaults> | null>(local, DEFAULTS_KEY, null);
+    const untouched = !saved || (applied?.baseUrl === saved.baseUrl && applied?.username === saved.username);
+    if (!untouched) return false;
+
+    const settings: ConnectionSettings = { ...this.state.settings, ...defaults };
+    this.saveSettings(settings);
+    writeJson(local, DEFAULTS_KEY, { baseUrl: defaults.baseUrl, username: defaults.username });
+    this.api = this.createApi(settings);
+    this.set({ settings, pending: this.loadPending(settings) });
+    return true;
   }
 
   /** Changes non-connection preferences (block method, auto refresh) without reconnecting. */

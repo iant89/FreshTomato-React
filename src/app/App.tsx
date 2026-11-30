@@ -18,6 +18,17 @@ import { EmptyState } from '../components/common/States';
 import { Link } from '../components/common/Link';
 import { Compass } from 'lucide-react';
 
+/**
+ * Development default: the dev server pre-fills these when it is started
+ * together with the simulator (`npm run dev:sim`). Values are baked in at build
+ * time from the `VITE_*` environment variables, so production builds get none.
+ */
+const DEV_DEFAULTS = {
+  baseUrl: import.meta.env.VITE_ROUTER_URL ?? '',
+  username: import.meta.env.VITE_ROUTER_USER || 'root',
+  password: import.meta.env.VITE_ROUTER_PASSWORD || '',
+};
+
 const PAGES: Record<string, () => JSX.Element> = {
   [ROUTES.dashboard]: Dashboard,
   [ROUTES.internet]: InternetPage,
@@ -55,10 +66,12 @@ export default function App() {
   useEffect(() => {
     if (booted) return; // StrictMode runs effects twice in development
     booted = true;
-    // Reconnect silently when the password is remembered for this session;
-    // otherwise ask for the router address and credentials first.
+    // `npm run dev:sim` pre-fills the simulator address and connects on its own.
+    const autoConnect = DEV_DEFAULTS.password ? routerService.applyDefaults(DEV_DEFAULTS) : false;
     const s = routerService.getState().settings;
-    if (s.password) void routerService.connect();
+    // Otherwise reconnect silently when the password is remembered for this
+    // session, and ask for the router address and credentials when it is not.
+    if (autoConnect || s.password) void routerService.connect();
     else ui.set({ connectionOpen: true });
   }, []);
 

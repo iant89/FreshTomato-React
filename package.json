@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:sim": "tsx dev-sim.ts",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "typecheck:sim": "tsc --noEmit -p simulator && tsc --noEmit -p simulator-ui",
