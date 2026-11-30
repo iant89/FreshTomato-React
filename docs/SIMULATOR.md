@@ -28,22 +28,31 @@ per-metric fluctuation specs you set in the browser.
 ```bash
 npm install
 
-# 1) Start the simulator (serves the config console at http://localhost:8123/)
-npm run sim
+# Simulator + UI in one command, already connected (Ctrl+C stops both)
+npm run dev:sim
 
-# 2) In another terminal, start the UI
-npm run dev
+# Simulator on a different port, or let something else use :5173
+npm run dev:sim -- --sim-port 9000 --port 8080
+```
 
-# 3) In the Router Connection dialog enter the IP address 127.0.0.1:8123
-#    (or localhost:8123), user root / password admin
-#
-#    Alternatively keep the address empty and start the UI with the proxy
-#    pointed at the simulator:
+That is all that is needed: `dev-sim.ts` starts the simulator, waits for it to
+answer on `127.0.0.1:8123`, then starts the UI with `VITE_ROUTER_URL`,
+`VITE_ROUTER_USER` and `VITE_ROUTER_PASSWORD` set to the simulator's address and
+credentials. On first load the UI pre-fills **Router Connection** and connects by
+itself; the values stop applying as soon as you enter a different router there.
+
+In the browser the address goes through the dev server (`/ft-router/<address>`),
+because the simulator — like a real router — sends no CORS headers. A `npm run
+build` output talks to the address directly.
+
+### Running the two parts separately
+
+```bash
+npm run sim         # simulator + config console at http://localhost:8123/
+npm run dev         # then enter 127.0.0.1:8123 (user root, password admin) in Router Connection
+
+# or keep the address empty and point the dev proxy at the simulator:
 ROUTER_URL=http://localhost:8123 npm run dev
-
-# In the browser the typed address is sent through the dev server
-# (/ft-router/<address>), because the router sends no CORS headers.
-# npm run build output talks to the router directly.
 ```
 
 Then open the config console at <http://localhost:8123/> and watch the numbers

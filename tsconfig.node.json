@@ -12,5 +12,5 @@
     "noEmit": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["vite.config.ts", "ft-router-proxy.ts"]
+  "include": ["vite.config.ts", "ft-router-proxy.ts", "dev-sim.ts"]
 }

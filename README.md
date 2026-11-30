@@ -48,10 +48,12 @@ cd FreshTomato-React
 ./scripts/start-ft-react.sh
 ```
 
-The launcher checks requirements, installs dependencies, checks that the router answers, and starts the dev server. Useful options:
+The launcher checks requirements, installs dependencies, **starts the local simulator** and the UI, and points the UI at the simulator — so the interface comes up already connected, with nothing to type. Useful options:
 
 ```bash
-./scripts/start-ft-react.sh --router http://192.168.1.1   # proxy target (default http://10.251.1.1)
+./scripts/start-ft-react.sh                                # simulator + UI, auto-connected
+./scripts/start-ft-react.sh --sim-port 9000                # simulator on a different port
+./scripts/start-ft-react.sh --no-sim --router http://192.168.1.1   # a real router instead
 ./scripts/start-ft-react.sh --host                         # reachable from other devices on your LAN
 ./scripts/start-ft-react.sh --zip FreshTomato-React-v2.6.4.zip   # run a release zip in ~/FreshTomato-React/<version>
 ./scripts/start-ft-react.sh --help
@@ -61,11 +63,14 @@ Or run the steps yourself:
 
 ```bash
 npm install
-ROUTER_URL=http://192.168.1.1 npm run dev   # dev server; proxies /api/router to the router
+npm run dev:sim                             # simulator on 127.0.0.1:8123 + UI on :5173, already connected
+ROUTER_URL=http://192.168.1.1 npm run dev   # no simulator; proxies /api/router to a real router
 npm run build                               # type-check + production build (relative paths, deployable as static files)
 ```
 
-On first load the UI opens the **Router Connection** dialog. Enter the router's **IP Address** (for example `192.168.1.1`, or `192.168.1.1:8080` when the web interface is not on port 80) together with your credentials, then press **Connect & Sync**. While running on the Vite dev server the address is reached through the dev server (`/ft-router/<address>`), because a router sends no CORS headers; a production build talks to the address directly. Leave the address empty to use the relative `/api/router` path instead — the Vite dev proxy (see `ROUTER_URL` below), or the router itself when the interface is hosted on it.
+`npm run dev:sim` runs `dev-sim.ts`: it starts the simulator (hosting on `127.0.0.1:8123`), waits until it answers, then starts the UI with `VITE_ROUTER_URL=127.0.0.1:8123`, `VITE_ROUTER_USER` and `VITE_ROUTER_PASSWORD`. The UI reads those at startup, pre-fills **Router Connection** and connects automatically. The values only apply until you enter your own router in the dialog — a reload then keeps *your* settings. Ctrl+C stops both processes.
+
+Against a real router the UI opens the **Router Connection** dialog. Enter the router's **IP Address** (for example `192.168.1.1`, or `192.168.1.1:8080` when the web interface is not on port 80) together with your credentials, then press **Connect & Sync**. While running on the Vite dev server the address is reached through the dev server (`/ft-router/<address>`), because a router sends no CORS headers; a production build talks to the address directly. Leave the address empty to use the relative `/api/router` path instead — the Vite dev proxy (see `ROUTER_URL` below), or the router itself when the interface is hosted on it.
 
 ## Standalone FreshTomato Simulator
 
@@ -78,8 +83,9 @@ strengths, client churn and WAN stability all wander according to per-metric
 fluctuation specs.
 
 ```bash
-npm run sim                                  # simulator + config console at :8123
-npm run dev                                  # then enter localhost:8123 in Router Connection
+npm run dev:sim                              # simulator + UI, connected automatically
+npm run sim                                  # just the simulator (config console at :8123)
+npm run dev                                  # just the UI: enter localhost:8123 in Router Connection
                                              # (or: ROUTER_URL=http://localhost:8123 npm run dev
                                              #  and leave the address empty to use the proxy)
 npm run sim:smoke                            # ~80 end-to-end checks (real client vs simulator)
@@ -99,7 +105,8 @@ See [docs/SIMULATOR.md](docs/SIMULATOR.md) for the full guide.
 
 | Script | Purpose |
 |---|---|
-| `scripts/start-ft-react.sh` | Install and launch the dev server from a checkout or a release zip |
+| `scripts/start-ft-react.sh` | Install and launch the dev server from a checkout or a release zip (simulator + UI by default) |
+| `dev-sim.ts` | `npm run dev:sim`: start the simulator, then the UI pointed at it |
 | `scripts/nvram-selftest.ts` | 140 checks against a fake router (NVRAM validation, write paths, parsers, spectrum scoring) |
 | `scripts/sim-smoke.ts` | End-to-end test: drives the real client against the standalone simulator over HTTP |
 | `scripts/capture-smoke.ts` | Round-trip test: captures the simulator as if it were a real router, imports the recording, verifies the replay |

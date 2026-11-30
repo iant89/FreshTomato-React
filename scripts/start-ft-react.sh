@@ -29,6 +29,7 @@ readonly PROJECT_NAME="FreshTomato-React"
 readonly PACKAGE_NAME="freshtomato-react"
 readonly MIN_NODE_MAJOR=18
 readonly DEFAULT_ROUTER_URL="http://10.251.1.1"
+readonly DEFAULT_SIM_PORT=8123
 # Dependencies whose install scripts this project needs (esbuild ships Vite's native binary;
 # fsevents is the macOS file watcher). Anything else is asked about, never approved silently.
 readonly KNOWN_SCRIPT_PACKAGES=(esbuild fsevents)
@@ -37,6 +38,8 @@ readonly KNOWN_SCRIPT_PACKAGES=(esbuild fsevents)
 DOWNLOADS_DIR="${DOWNLOADS_DIR:-$HOME/Downloads}"
 INSTALL_ROOT="${INSTALL_ROOT:-$HOME/FreshTomato-React}"
 ROUTER_URL="${ROUTER_URL:-$DEFAULT_ROUTER_URL}"
+SIM_PORT="${SIM_PORT:-$DEFAULT_SIM_PORT}"
+USE_SIM="${USE_SIM:-true}"
 ZIP_FILE=""
 SOURCE_MODE="auto"        # auto | repo | zip
 SKIP_INSTALL=false
@@ -84,10 +87,10 @@ ${C_BOLD}Usage${C_RESET}
   $SCRIPT_NAME [options] [release.zip]
 
 ${C_BOLD}Description${C_RESET}
-  Installs dependencies and starts the $PROJECT_NAME Vite dev server. The UI
-  opens the Router Connection dialog on first load; enter your router's IP
-  address and credentials there. --router only sets what the dev proxy
-  (/api/router) forwards to.
+  Installs dependencies, starts the local FreshTomato simulator and the
+  $PROJECT_NAME UI, and points the UI at the simulator so it is connected with
+  no typing. Use --no-sim to skip the simulator and connect to a physical
+  router instead (the UI then opens Router Connection on first load).
 
 ${C_BOLD}Source${C_RESET}
   -z, --zip FILE          Use this release zip
@@ -97,7 +100,10 @@ ${C_BOLD}Source${C_RESET}
       --keep              Reuse an already-extracted version instead of replacing it
 
 ${C_BOLD}Server${C_RESET}
-  -r, --router URL        Router address for the /api/router proxy (default: $ROUTER_URL)
+  -S, --sim               Run the local simulator and point the UI at it (default)
+      --no-sim            Skip the simulator; connect to a physical router
+      --sim-port N        Simulator port (default $DEFAULT_SIM_PORT, on 127.0.0.1)
+  -r, --router URL        Real-router mode: proxy target (default: $ROUTER_URL)
       --host              Listen on all interfaces (open the UI from other devices)
       --no-router-check   Skip the router reachability check
       --skip-install      Don't run npm install / npm ci
@@ -109,12 +115,12 @@ ${C_BOLD}Other${C_RESET}
   -h, --help              Show this help and exit
 
 ${C_BOLD}Environment${C_RESET}
-  ROUTER_URL, DOWNLOADS_DIR, INSTALL_ROOT, NO_COLOR, BASH_XTRACE
+  ROUTER_URL, SIM_PORT, USE_SIM, DOWNLOADS_DIR, INSTALL_ROOT, NO_COLOR, BASH_XTRACE
 
 ${C_BOLD}Examples${C_RESET}
   $SCRIPT_NAME                              # checkout, or pick a release zip from Downloads (Enter = newest)
   $SCRIPT_NAME ~/Downloads/FreshTomato-React-v2.6.4.zip
-  $SCRIPT_NAME --router http://192.168.1.1 --host
+  $SCRIPT_NAME --no-sim --router http://192.168.1.1 --host
 
 ${C_BOLD}Exit codes${C_RESET}
   0 success · 2 bad arguments · 3 missing dependency · 4 source not found · 5 install failed
@@ -131,7 +137,10 @@ parse_args() {
       --downloads)       [[ $# -ge 2 ]] || fail 2 "$1 needs a directory"; DOWNLOADS_DIR="$2"; shift 2 ;;
       --install-root)    [[ $# -ge 2 ]] || fail 2 "$1 needs a directory"; INSTALL_ROOT="$2"; shift 2 ;;
       --keep)            KEEP_EXISTING=true; shift ;;
-      -r|--router)       [[ $# -ge 2 ]] || fail 2 "$1 needs a URL"; ROUTER_URL="$2"; shift 2 ;;
+      -r|--router)       [[ $# -ge 2 ]] || fail 2 "$1 needs a URL"; ROUTER_URL="$2"; USE_SIM=false; shift 2 ;;
+      -S|--sim)          USE_SIM=true; shift ;;
+      --no-sim|--real-router) USE_SIM=false; shift ;;
+      --sim-port)        [[ $# -ge 2 ]] || fail 2 "$1 needs a port"; SIM_PORT="$2"; shift 2 ;;
       --host)            HOST_FLAG="--host"; shift ;;
       --no-router-check) CHECK_ROUTER=false; shift ;;
       --skip-install)    SKIP_INSTALL=true; shift ;;
@@ -466,6 +475,11 @@ approve_install_scripts() {
 
 check_router() {
   step "Checking router"
+  if $USE_SIM; then
+    info "Using the local simulator on 127.0.0.1:$SIM_PORT (the UI connects to it automatically)"
+    info "Talk to a physical router instead with: $SCRIPT_NAME --no-sim --router http://<router-ip>"
+    return
+  fi
   detail "Proxy target" "$ROUTER_URL"
   if ! $CHECK_ROUTER; then info "Skipped (--no-router-check)"; return; fi
   if ! command -v curl >/dev/null 2>&1; then info "curl not available; skipping reachability check"; return; fi
@@ -483,11 +497,19 @@ start_server() {
   local version
   version="$(node -p "require('./package.json').version")"
   detail "Version" "$version"
-  detail "Router" "Enter the router IP in Router Connection (empty = /api/router proxy)"
   [[ -n "$HOST_FLAG" ]] && detail "Network" "Listening on all interfaces"
-  printf '\n%s  Open the Local URL below in your browser. Press Ctrl+C to stop.%s\n\n' "$C_CYAN" "$C_RESET"
-  export ROUTER_URL
+  if $USE_SIM; then
+    printf '\n%s  Open the Local URL below in your browser. Press Ctrl+C to stop the simulator and the UI.%s\n\n' "$C_CYAN" "$C_RESET"
+  else
+    printf '\n%s  Open the Local URL below in your browser. Press Ctrl+C to stop.%s\n\n' "$C_CYAN" "$C_RESET"
+  fi
   # --force clears Vite's dependency cache so a newly extracted version never serves stale modules
+  if $USE_SIM; then
+    detail "Simulator" "127.0.0.1:$SIM_PORT · UI auto-connects"
+    exec npm run dev:sim -- --sim-port "$SIM_PORT" --force ${HOST_FLAG:+"$HOST_FLAG"}
+  fi
+  detail "Router" "Enter the router IP in Router Connection (empty = /api/router proxy)"
+  export ROUTER_URL
   exec npm run dev -- --force ${HOST_FLAG:+"$HOST_FLAG"}
 }
 

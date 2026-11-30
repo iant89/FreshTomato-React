@@ -27,7 +27,8 @@ export const ROUTER_PROXY_PREFIX = '/ft-router';
  * does allow cross-origin requests (or is hosted on the router itself).
  */
 export function proxyRawRouterUrl(input: string | null | undefined): string {
-  if (!import.meta.env.DEV) return resolveRouterUrl(input);
+  // `import.meta.env` only exists under Vite; plain Node (scripts, tests) talks directly.
+  if (!import.meta.env?.DEV) return resolveRouterUrl(input);
   const raw = (input ?? '').trim().replace(/\/+$/, '');
   if (!raw || raw.startsWith('/')) return resolveRouterUrl(raw);
   const scheme = /^(https?):\/\//i.exec(raw);

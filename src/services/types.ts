@@ -10,6 +10,20 @@ import type {
   WanStatus,
 } from '../lib/freshtomato-client';
 
+export interface ConnectionDefaults {
+  /** Address pre-filled in Router Connection (empty = the `/api/router` proxy) */
+  baseUrl: string;
+  username: string;
+  password: string;
+}
+
+export interface ConnectionDefaults {
+  /** Address pre-filled in Router Connection (empty = the `/api/router` proxy) */
+  baseUrl: string;
+  username: string;
+  password: string;
+}
+
 export interface ConnectionSettings {
   /**
    * Router address exactly as entered in the Router Connection dialog: an IP
