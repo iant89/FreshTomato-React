@@ -19,6 +19,7 @@ import {
 import { NVRAM_SCHEMA, validateNvramWrite } from '../src/lib/nvram-schema';
 import { maskNvramShow, parseNvramShow } from '../src/lib/nvram-inspect';
 import { centerChannel, channelSpan, mergeScan, parseScanResults, scoreChannels, updateSeen } from '../src/lib/wifi-spectrum';
+import { assignmentLabel, decodeMac, lookupVendor } from '../src/lib/mac-decode';
 
 let failures = 0;
 const check = (name: string, cond: boolean, detail = '') => {
@@ -561,6 +562,42 @@ const blk = scoreChannels(
   { widthMhz: 80, band: '5' }
 );
 check('score: channels in one 80 MHz block score identically (same spectrum)', new Set(blk.map((x) => x.score.toFixed(6))).size === 1);
+
+// ---------------------------------------------------------------- MAC decoder
+
+const mac = decodeMac('A8:23:FE:41:9B:02');
+check('mac: canonical form preserved', mac.normalized === 'A8:23:FE:41:9B:02', mac.normalized);
+check('mac: six octets decoded', mac.octets.length === 6 && mac.octets[0].decimal === 168 && mac.octets[5].decimal === 2);
+check('mac: OUI is the first three octets', mac.oui === 'A8:23:FE' && mac.nic === '41:9B:02');
+check('mac: OUI octets flagged', mac.octets.filter((o) => o.inOui).length === 3);
+check('mac: first octet bits', mac.octets[0].bits === '10101000' && mac.firstOctetFlags.bits === '10101000');
+check('mac: unicast + globally administered', mac.administration === 'unicast' && mac.assignment === 'oui');
+check('mac: 48-bit integer is exact', mac.integer === '184872543034114', mac.integer);
+check('mac: vendor from the OUI table', lookupVendor(mac.oui)?.name === 'LG Electronics', JSON.stringify(lookupVendor(mac.oui)));
+check('mac: alternate notations', mac.formats.hyphen === 'A8-23-FE-41-9B-02' && mac.formats.cisco === 'A823.FE41.9B02' && mac.formats.bare === 'A823FE419B02');
+check('mac: decimal octets', mac.formats.decimal === '168.35.254.65.155.2', mac.formats.decimal);
+
+const dashed = decodeMac('b8-27-eb-00-11-22');
+check('mac: hyphen input normalises', dashed.normalized === 'B8:27:EB:00:11:22');
+check('mac: vendor for hyphen input', lookupVendor(dashed.oui)?.name === 'Raspberry Pi Foundation');
+const cisco = decodeMac('a823.fe419b02');
+check('mac: dotted input normalises', cisco.normalized === 'A8:23:FE:41:9B:02');
+const bare = decodeMac('68C63A1B2C3D');
+check('mac: 12 bare hex digits accepted', bare.valid && bare.oui === '68:C6:3A');
+
+const multicast = decodeMac('01:00:5E:00:00:FB');
+check('mac: multicast flag detected', multicast.administration === 'multicast' && multicast.assignment === 'multicast');
+check('mac: multicast label', assignmentLabel(multicast).startsWith('Multicast'), assignmentLabel(multicast));
+const local = decodeMac('02:42:AC:11:00:02');
+check('mac: locally administered bit detected', local.assignment === 'local' && local.firstOctetFlags.local);
+check('mac: local label', assignmentLabel(local).includes('Locally administered'), assignmentLabel(local));
+const broadcast = decodeMac('FF:FF:FF:FF:FF:FF');
+check('mac: broadcast detected', broadcast.administration === 'broadcast' && assignmentLabel(broadcast).includes('Broadcast'));
+
+const badMac = decodeMac('zz:12');
+check('mac: invalid input rejected', !badMac.valid && badMac.problem !== null && badMac.normalized === '—');
+check('mac: empty input rejected', !decodeMac('').valid);
+check('mac: invalid never reports a vendor', lookupVendor('—') === null);
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 if (failures) process.exit(1);
