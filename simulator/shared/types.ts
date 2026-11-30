@@ -8,7 +8,7 @@
  * always agree.
  */
 
-export type FluctMode = 'constant' | 'sine' | 'random' | 'walk';
+export type FluctMode = 'constant' | 'sine' | 'random' | 'walk' | 'uniform' | 'sequence';
 
 export interface FluctSpec {
   /** Centre value the signal wanders around */
@@ -19,12 +19,17 @@ export interface FluctSpec {
   mode: FluctMode;
   /** sine: amplitude; random: half-range per step; walk: stationary spread */
   amplitude: number;
-  /** sine: wave period; random: step interval; walk: correlation time (s) */
+  /** sine: wave period; random/uniform: hold time per draw; walk: correlation time; sequence: seconds per element */
   periodSec: number;
   /** Extra fast noise magnitude (0 = none) */
   jitter: number;
   /** Per-metric seed for deterministic noise */
   seed: number;
+  /**
+   * mode 'sequence': the value array that is slowly moved through and then
+   * repeats. Interpolated smoothly between consecutive elements.
+   */
+  values?: number[];
 }
 
 /** Two-state (up/down) fluctuation, e.g. WAN link or device online status. */
@@ -216,8 +221,10 @@ export interface SimConfig {
     speed: number;
     /** WAN byte counters integrate this fast (internal) */
   };
-  /** Extra raw NVRAM keys layered onto the generated map (advanced) */
+  /** Extra raw NVRAM keys layered onto the generated map (imported from captures) */
   extraNvram: Record<string, string>;
+  /** Captured virtual files served by `cat` (e.g. /etc/motd, /proc/cpuinfo) */
+  files: Record<string, string>;
 }
 
 // ---------------------------------------------------------------------------//
@@ -253,4 +260,130 @@ export interface LiveValues {
     txKbps: number;
   }[];
   ports: { port: number; state: string }[];
+}
+
+// ---------------------------------------------------------------------------//
+// Capture recordings — produced by the capture utility against a real router
+// and importable into the simulator (see docs/SIMULATOR.md)
+// ---------------------------------------------------------------------------//
+
+/** One point-in-time sample of everything that fluctuates on a live router. */
+export interface CaptureSample {
+  /** ms since epoch */
+  t: number;
+  uptimeSec: number;
+  /** null on the first sample (no delta yet) */
+  cpuPercent: number | null;
+  memUsedPercent: number;
+  loadAvg: [number, number, number];
+  temperatureC: number | null;
+  radioTemps: { ifname: string; celsius: number }[];
+  wan: {
+    up: boolean | null;
+    ipaddr: string;
+    uptimeSec: number | null;
+    leaseRemainingSec: number | null;
+    dns: string[];
+    /** Cumulative interface counters — rates are derived on import */
+    rxBytes: number;
+    txBytes: number;
+  };
+  radios: {
+    nvramPrefix: string;
+    enabled: boolean;
+    channel: number;
+    rateMbps: number | null;
+    widthMhz: number | null;
+    noiseDbm: number | null;
+    interference: 'acceptable' | 'severe' | null;
+  }[];
+  clients: {
+    mac: string;
+    ip: string;
+    hostname: string;
+    iface: string;
+    online: boolean;
+    isBlocked: boolean;
+    rssi?: number;
+  }[];
+  ports: { port: number; state: string }[];
+  /** Present only on scan ticks */
+  neighbors?: {
+    ssid: string;
+    bssid: string;
+    channel: number;
+    widthMhz: number;
+    rssi: number;
+    security?: string;
+    protocols?: string[];
+    band: '2.4' | '5';
+  }[];
+}
+
+/** One-time material copied off the router: everything embedded in its admin pages. */
+export interface CaptureStatic {
+  hardware: {
+    model: string;
+    routerName: string;
+    firmware: string;
+    firmwareDate: string;
+    lanMac: string;
+    nvramUsedBytes: number | null;
+    nvramFreeBytes: number | null;
+  };
+  cpu: { model: string | null; clock: string | null; cfeVersion: string | null };
+  /** Every NVRAM variable, true values (multi-line included) */
+  nvram: Record<string, string>;
+  /** Radio inventory (count, bands, config) */
+  radios: {
+    nvramPrefix: string;
+    ifname: string;
+    band: '2.4 GHz' | '5 GHz' | 'Unknown';
+    ssid: string;
+    mode: string;
+    channel?: string;
+    securityMode?: string;
+    wpaKey?: string;
+    bandwidth?: number;
+    isVirtual: boolean;
+    enabled: boolean;
+  }[];
+  bandSteering: boolean | null;
+  lan: {
+    ipaddr: string;
+    netmask: string;
+    dhcpEnabled: boolean;
+    dhcpStart: string;
+    dhcpEnd: string;
+    leaseMinutes: number;
+  };
+  rules: {
+    slot: number;
+    enabled: boolean;
+    startMinutes: number;
+    endMinutes: number;
+    daysMask: number;
+    targets: string[];
+    description: string;
+    raw: string;
+  }[];
+  /** Raw /status-data.jsx text */
+  statusDataRaw: string;
+  /** Raw HTML of every admin page that answered (verbatim — all embedded data) */
+  pages: Record<string, string>;
+  /** Shell-captured files: /etc/motd, /proc/cpuinfo, led/gpio listings, … */
+  files: Record<string, string>;
+  /** LED / GPIO / brightness NVRAM keys (the router's "lights") */
+  ledNvram: Record<string, string>;
+}
+
+export interface CaptureRecording {
+  version: 1;
+  startedAt: number;
+  endedAt: number | null;
+  intervalSec: number;
+  /** Where it was captured (password is never stored) */
+  source: { baseUrl: string; username: string };
+  static: CaptureStatic;
+  samples: CaptureSample[];
 }

@@ -473,7 +473,9 @@ export function lsText(path: string): string {
     '/': 'bin   dev   etc   lib   mmc   proc   sbin   sys   tmp   usr   var   www',
     '/tmp': '.ftreact_nv  dnsmasq.leases  resolv.conf',
     '/www': 'admin  cgi-bin  ext  images  js  nf  style  tomato.asp',
-    '/etc': 'hosts  fstab  group  passwd  resolv.conf  services',
+    '/etc': 'hosts  fstab  group  motd  issue  passwd  resolv.conf  services',
+    '/sys/class/leds': 'blue:power  blue:wan  amber:wps  white:usb  green:lan',
+    '/etc/dropbear': 'dropbear_dss_host_key  dropbear_rsa_host_key',
   };
   return (entries[path] ?? entries['/']) + '\n';
 }

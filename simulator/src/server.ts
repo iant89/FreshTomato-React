@@ -18,8 +18,9 @@ import { fileURLToPath } from 'node:url';
 import { SimState } from './state';
 import { runShell } from './shell';
 import { statusDataJs } from './format';
+import { CaptureRecorder, recorderBrief, recordingQuality, recordingToSimConfig } from './capture';
 import { defaultConfig, PRESETS } from '../shared/defaults';
-import type { SimConfig } from '../shared/types';
+import type { CaptureRecording, SimConfig } from '../shared/types';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(HERE, '../public');
@@ -88,6 +89,7 @@ export async function startSimServer(opts: SimServerOptions = {}): Promise<SimSe
   const username = opts.username ?? 'root';
   const password = opts.password ?? 'admin';
   const state = new SimState(opts.config ?? defaultConfig());
+  const recorder = new CaptureRecorder();
   const quiet = opts.quiet ?? false;
   const log = (...args: unknown[]) => {
     if (!quiet) console.log(...args);
@@ -117,7 +119,7 @@ export async function startSimServer(opts: SimServerOptions = {}): Promise<SimSe
     try {
       // ---------------------------------------------------------- control API
       if (p.startsWith('/__sim__/api/')) {
-        await handleSimApi(state, p, req, res, opts, log);
+        await handleSimApi(state, recorder, p, req, res, opts, log);
         return;
       }
 
@@ -241,6 +243,7 @@ async function serveStatic(p: string, res: ServerResponse): Promise<void> {
 
 async function handleSimApi(
   state: SimState,
+  recorder: CaptureRecorder,
   p: string,
   req: IncomingMessage,
   res: ServerResponse,
@@ -307,6 +310,73 @@ async function handleSimApi(
     });
     return;
   }
+
+  // -------------------------------------------------------- capture control
+  if (route === 'capture/start' && req.method === 'POST') {
+    try {
+      const args = JSON.parse(await readBody(req)) as {
+        baseUrl: string;
+        username: string;
+        password: string;
+        intervalSec: number;
+        scanEverySec: number;
+      };
+      if (!args.baseUrl || !args.password) throw new Error('baseUrl and password are required');
+      await recorder.start({
+        baseUrl: args.baseUrl,
+        username: args.username || 'root',
+        password: args.password,
+        intervalSec: Number(args.intervalSec) || 5,
+        scanEverySec: Number(args.scanEverySec) || 60,
+      });
+      log(`[capture] started → ${args.baseUrl}`);
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: (err as Error).message });
+    }
+    return;
+  }
+  if (route === 'capture/stop' && req.method === 'POST') {
+    recorder.stop();
+    log('[capture] stopped');
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+  if (route === 'capture/status' && req.method === 'GET') {
+    sendJson(res, 200, recorderBrief(recorder));
+    return;
+  }
+  if (route === 'capture/export' && req.method === 'GET') {
+    const recording = recorder.recording;
+    if (!recording) {
+      sendJson(res, 404, { ok: false, error: 'no capture recorded' });
+      return;
+    }
+    res.writeHead(200, {
+      'content-type': 'application/json',
+      'content-disposition': `attachment; filename="freshtomato-capture-${new Date(recording.startedAt).toISOString().slice(0, 19).replace(/[:.]/g, '')}.json"`,
+    });
+    res.end(JSON.stringify({ ...recording, endedAt: recording.endedAt ?? Date.now() }));
+    return;
+  }
+  if (route === 'capture/import' && req.method === 'POST') {
+    try {
+      const parsed = JSON.parse(await readBody(req)) as { recording: CaptureRecording; mode?: 'sequence' | 'fit' };
+      const recording = parsed.recording ?? (parsed as unknown as CaptureRecording);
+      if (recording.version !== 1 || !recording.static || !Array.isArray(recording.samples)) {
+        throw new Error('not a capture recording (version 1 expected)');
+      }
+      const problems = recordingQuality(recording);
+      const mode = parsed.mode === 'fit' ? 'fit' : 'sequence';
+      state.applyConfig(recordingToSimConfig(recording, mode));
+      log(`[capture] imported ${recording.samples.length} samples (mode ${mode})`);
+      sendJson(res, 200, { ok: true, problems, samples: recording.samples.length });
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: (err as Error).message });
+    }
+    return;
+  }
+
   sendJson(res, 404, { ok: false, error: 'unknown control endpoint' });
 }
 

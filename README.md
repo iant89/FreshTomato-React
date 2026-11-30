@@ -82,7 +82,15 @@ fluctuation specs.
 npm run sim                                  # simulator + config console at :8123
 ROUTER_URL=http://localhost:8123 npm run dev # UI connected to it
 npm run sim:smoke                            # ~80 end-to-end checks (real client vs simulator)
+npm run sim:capture -- --url http://192.168.1.1 --password <pw>  # record a real router
 ```
+
+The console's **Capture** section (and the `sim:capture` CLI) records an actual
+FreshTomato router — hardware info, sensors, LED/lights, visible Wi-Fi networks
+on all radios, radio count and bands, every NVRAM variable, SSH motd and the
+verbatim admin pages, plus a constant stream of live readings — and the exported
+recording imports back into the simulator as its fluctuation data, fully
+modifiable afterwards.
 
 See [docs/SIMULATOR.md](docs/SIMULATOR.md) for the full guide.
 
@@ -93,6 +101,7 @@ See [docs/SIMULATOR.md](docs/SIMULATOR.md) for the full guide.
 | `scripts/start-ft-react.sh` | Install and launch the dev server from a checkout or a release zip |
 | `scripts/nvram-selftest.ts` | 140 checks against a fake router (NVRAM validation, write paths, parsers, spectrum scoring) |
 | `scripts/sim-smoke.ts` | End-to-end test: drives the real client against the standalone simulator over HTTP |
+| `scripts/capture-smoke.ts` | Round-trip test: captures the simulator as if it were a real router, imports the recording, verifies the replay |
 | `scripts/check-nvram-dump.ts` | Analyse an `nvram show` dump from your router |
 | `scripts/gen-nvram-doc.ts` | Regenerate `docs/NVRAM-KEYS.md` from the key registry |
 

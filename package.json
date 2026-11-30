@@ -16,7 +16,9 @@
     "sim": "tsx simulator/src/server.ts",
     "sim:ui": "vite --config simulator-ui/vite.config.ts",
     "sim:build": "tsc --noEmit -p simulator-ui && vite build --config simulator-ui/vite.config.ts",
-    "sim:smoke": "tsx scripts/sim-smoke.ts"
+    "sim:smoke": "tsx scripts/sim-smoke.ts",
+    "sim:capture": "tsx simulator/src/capture-cli.ts",
+    "sim:capture-smoke": "tsx scripts/capture-smoke.ts"
   },
   "dependencies": {
     "lucide-react": "^0.460.0",

@@ -60,6 +60,64 @@ npx tsx simulator/src/server.ts [options]      (or: npm run sim -- [options])
 
 Set `FTSIM_VERBOSE=1` to log every executed shell command.
 
+## Capture utility
+
+Record a **real** FreshTomato router and turn it into the simulator's data. The
+capture engine connects with the same `FreshTomatoClient` the app uses and copies
+everything the admin pages embed — hardware info, sensors/temperatures, LED and
+GPIO ("lights") keys, visible Wi-Fi networks on every radio, radio count and
+bands, **every NVRAM variable**, SSH motd, raw `/status-data.jsx`, and the
+verbatim HTML of all ~27 admin pages — while a constant sample stream records
+CPU, memory, load, temperatures, WAN link/uptime/lease and byte counters, live
+radio stats, LAN clients with RSSI, switch port states and periodic Wi-Fi scans.
+
+Two ways to run it:
+
+```bash
+# 1) command line
+npm run sim:capture -- --url http://192.168.1.1 --user root --password <pw> \
+  --interval 5 --duration 300 --scan-every 60 --out capture.json
+# --duration 0 streams until Ctrl+C
+
+# 2) the config console — "Capture" section: point it at the router, watch the
+#    stream, then Export recording (JSON)
+```
+
+Import the recording either in the console (**Capture → Import**) or feed the
+converted config straight into a sim:
+
+| Import mode | What it does |
+|---|---|
+| **sequence** | Every fluctuating metric replays the captured values (`values` arrays with the sample interval as seconds-per-element, then repeats) |
+| **fit** | Fits random-walk ranges around the recorded behaviour (min/max/amplitude from the observed spread) |
+
+After importing, **everything stays editable** in the console: the recording's
+NVRAM fillers land in `extraNvram` (merged on top of the generated baseline),
+captured files (motd, cpuinfo, LED listings, …) in `files` and are served by
+`cat`, radios/clients/neighbours become ordinary sections, and the fluctuation
+specs are plain `FluctSpec`s you can switch to any mode — including the
+capture-oriented `uniform` (random between two numbers) and `sequence` (an array
+that slowly moves through its elements then repeats).
+
+The recording is plain JSON (`CaptureRecording`, version 1): `static` (hardware,
+full NVRAM dump, radios, rules, LAN, pages, files, LED keys, raw status-data)
+plus `samples[]` of the stream. Import is validated and keeps working across
+simulator versions.
+
+CLI (same style as the simulator itself):
+
+```
+npx tsx simulator/src/capture-cli.ts [options]      (or: npm run sim:capture -- [options])
+
+  --url <u>          Router base URL (default http://192.168.1.1)
+  --user <name>      Admin username (default root)
+  --password <pw>    Admin password (required)
+  --interval <sec>   Seconds between samples (default 5)
+  --duration <sec>   Recording length; 0 = until Ctrl+C (default 60)
+  --scan-every <sec> Seconds between Wi-Fi scans of all radios; 0 = once (default 60)
+  --out <file>       Output JSON (default capture.json)
+```
+
 ## Configuration console
 
 Served by the simulator itself at `/`. Sections:
@@ -87,11 +145,12 @@ Every time-varying metric is a `FluctSpec`:
 |---|---|
 | `base` | Centre value the signal wanders around |
 | `min` / `max` | Hard clamp |
-| `mode` | `constant`, `sine`, `random` (new draw every *period*), `walk` (mean-reverting random walk) |
+| `mode` | `constant`, `sine`, `random` (new draw every *period*), `uniform` (random between min–max, redrawn every *period*), `sequence` (slowly moves through `values`, then repeats), `walk` (mean-reverting random walk) |
 | `amplitude` | Wave amplitude / step half-range / walk spread |
-| `periodSec` | Wave period / step interval / walk correlation time |
+| `periodSec` | Wave period / hold time / seconds per sequence element / walk correlation time |
 | `jitter` | Extra fast noise (refreshed 3× per second) |
 | `seed` | Per-metric noise seed |
+| `values` | For `sequence` mode: the value array (interpolated smoothly, wraps around) |
 
 Two-state values (WAN link, device online) use a `ChanceSpec`: `availability`
 (0–1) evaluated in `slotSec` windows.
@@ -127,6 +186,11 @@ Used by the config console; open on the LAN like the simulator itself.
 | `/__sim__/api/reboot` | POST | Reboot the virtual router (drops requests ~4 s, uptime resets) |
 | `/__sim__/api/reset` | POST | Reset to default config |
 | `/__sim__/api/info` | GET | Auth credentials + current `_http_id` |
+| `/__sim__/api/capture/start` | POST | `{"baseUrl","username","password","intervalSec","scanEverySec"}` — capture a real router |
+| `/__sim__/api/capture/stop` | POST | Stop the running capture |
+| `/__sim__/api/capture/status` | GET | Capture progress (samples, pages, NVRAM/LED keys, last sample) |
+| `/__sim__/api/capture/export` | GET | Download the recording JSON |
+| `/__sim__/api/capture/import` | POST | `{"recording": …, "mode": "sequence"\|"fit"}` — import a recording as the current config |
 
 ## What is simulated
 

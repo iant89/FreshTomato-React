@@ -429,3 +429,53 @@ td .field {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- capture console ---- */
+.kv {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 14px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.kv span {
+  color: var(--muted, #8b93a1);
+}
+.kv em {
+  font-style: normal;
+}
+.error {
+  color: #ff7b72;
+  font-size: 13px;
+}
+a.button {
+  display: inline-block;
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: var(--panel, #232833);
+  border: 1px solid var(--line, #3a4252);
+  color: inherit;
+  text-decoration: none;
+  font-size: 13px;
+  cursor: pointer;
+}
+a.button:hover {
+  border-color: var(--accent, #4f8cff);
+}
+a.button.disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.field.inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.field.inline > span {
+  white-space: nowrap;
+}
+.spec-seq textarea {
+  width: 100%;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+}

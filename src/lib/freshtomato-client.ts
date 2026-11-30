@@ -2067,6 +2067,20 @@ export class FreshTomatoClient {
     return parseStatusData(text);
   }
 
+  /**
+   * Fetches a raw admin page exactly as the router serves it (HTML with all
+   * embedded data intact). Used by the capture utility to record the router's
+   * own pages verbatim. Set `withHttpId` for endpoints that require the token.
+   */
+  async fetchPage(path: string, options: { withHttpId?: boolean } = {}): Promise<string> {
+    let p = path.startsWith('/') ? path : `/${path}`;
+    if (options.withHttpId) {
+      const httpId = await this.ensureHttpId();
+      p += `${p.includes('?') ? '&' : '?'}_http_id=${encodeURIComponent(httpId)}`;
+    }
+    return this.requestText(p, { method: 'GET' });
+  }
+
   /** NVRAM needed to label switch ports (VLAN membership, which VLAN is LAN/WAN). */
   async getPortLayoutNvram(): Promise<Record<string, string>> {
     const res = await this.runShell('nvram show 2>/dev/null | grep -E "^(vlan[0-9]+ports|(lan|wan)[0-9]?_ifnames|wan[0-9]?_proto|mwan_num)="');

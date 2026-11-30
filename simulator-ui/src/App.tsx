@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LiveValues, SimConfig } from '../../simulator/shared/types';
 import * as api from './api';
+import { CaptureSection } from './capture';
 import {
   ClientsSection,
   LanSection,
@@ -23,6 +24,7 @@ const SECTIONS = [
   { id: 'clients', label: 'LAN clients' },
   { id: 'rules', label: 'Access rules' },
   { id: 'quirks', label: 'Quirks & ports' },
+  { id: 'capture', label: 'Capture' },
 ];
 
 export function App() {
@@ -116,6 +118,7 @@ export function App() {
     clients: <ClientsSection {...props} />,
     rules: <RulesSection {...props} />,
     quirks: <QuirksSection {...props} />,
+    capture: <CaptureSection onImported={reload} />,
   }[section];
 
   return (

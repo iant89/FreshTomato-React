@@ -566,6 +566,9 @@ function evalIptables(state: SimState, t: string): ShellResult {
 }
 
 function readFile(state: SimState, path: string): string {
+  // Captured/imported files (e.g. /etc/motd, /proc/cpuinfo) take precedence
+  const captured = state.config.files[path];
+  if (captured !== undefined) return captured;
   switch (path) {
     case '/proc/uptime':
       return procUptime(state);
@@ -590,6 +593,26 @@ function readFile(state: SimState, path: string): string {
     case '/proc/sys/net/netfilter/nf_conntrack_count':
     case '/proc/sys/net/ipv4/netfilter/ip_conntrack_count':
       return '37\n';
+    case '/proc/cpuinfo':
+      return (
+        'processor\t: 0\n' +
+        'model name\t: ARMv7 Processor rev 0 (v7l)\n' +
+        'BogoMIPS\t: 1599.18\n' +
+        'Features\t: half thumb fastmult vfp edsp neon vfpv3 tls vfpv4\n' +
+        'CPU implementer\t: 0x41\n' +
+        'CPU architecture: 7\n' +
+        'CPU variant\t: 0x0\n' +
+        'CPU part\t: 0xd03\n' +
+        'CPU revision\t: 0\n\n' +
+        'processor\t: 1\n' +
+        'model name\t: ARMv7 Processor rev 0 (v7l)\n' +
+        'BogoMIPS\t: 1599.18\n\n' +
+        'Hardware\t: Broadcom\n' +
+        'Revision\t: 0000\n' +
+        'Serial\t\t: 0000000000000000\n'
+      );
+    case '/proc/gpio':
+      return ' 0- 3: 802.11an  LED\n 4- 7: 802.11bgn LED\n   14: WPS button\n   15: Reset button\n';
     case '/tmp/.ftreact_nv':
       return state.tmpFile;
     default:

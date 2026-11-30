@@ -36,18 +36,27 @@ export function TextField({
   onChange,
   mono,
   placeholder,
+  type,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   mono?: boolean;
   placeholder?: string;
+  type?: string;
 }) {
   const id = useId();
   return (
     <label className="field" htmlFor={id}>
       <span>{label}</span>
-      <input id={id} className={mono ? 'mono' : undefined} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+      <input
+        id={id}
+        type={type ?? 'text'}
+        className={mono ? 'mono' : undefined}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+      />
     </label>
   );
 }
@@ -155,8 +164,17 @@ const MODES = [
   { value: 'constant' as const, label: 'Constant' },
   { value: 'sine' as const, label: 'Sine wave' },
   { value: 'random' as const, label: 'Random steps' },
+  { value: 'uniform' as const, label: 'Random min–max' },
+  { value: 'sequence' as const, label: 'Value sequence' },
   { value: 'walk' as const, label: 'Random walk' },
 ];
+
+function parseValues(text: string): number[] {
+  return text
+    .split(/[\s,]+/)
+    .map((s) => Number(s))
+    .filter((n) => Number.isFinite(n));
+}
 
 export function SpecField({
   label,
@@ -172,6 +190,7 @@ export function SpecField({
   onChange: (s: FluctSpec) => void;
 }) {
   const patch = (p: Partial<FluctSpec>) => onChange({ ...spec, ...p });
+  const values = spec.values ?? [];
   return (
     <div className="spec">
       <div className="spec-top">
@@ -183,12 +202,44 @@ export function SpecField({
       <div className="spec-grid">
         <NumberField label="Base" value={spec.base} onChange={(v) => patch({ base: v })} step="any" />
         <SelectField label="Mode" value={spec.mode} options={MODES} onChange={(v) => patch({ mode: v })} />
-        <NumberField label="Amplitude" value={spec.amplitude} onChange={(v) => patch({ amplitude: v })} step="any" />
-        <NumberField label="Period (s)" value={spec.periodSec} onChange={(v) => patch({ periodSec: v })} />
-        <NumberField label="Jitter" value={spec.jitter} onChange={(v) => patch({ jitter: v })} step="any" />
+        {spec.mode === 'uniform' || spec.mode === 'sequence' ? (
+          <NumberField
+            label={spec.mode === 'uniform' ? 'Hold (s)' : 'Sec / value'}
+            value={spec.periodSec}
+            onChange={(v) => patch({ periodSec: v })}
+            step="any"
+          />
+        ) : (
+          <>
+            <NumberField label="Amplitude" value={spec.amplitude} onChange={(v) => patch({ amplitude: v })} step="any" />
+            <NumberField
+              label={spec.mode === 'random' ? 'Hold (s)' : 'Period (s)'}
+              value={spec.periodSec}
+              onChange={(v) => patch({ periodSec: v })}
+            />
+            <NumberField label="Jitter" value={spec.jitter} onChange={(v) => patch({ jitter: v })} step="any" />
+          </>
+        )}
         <NumberField label="Min" value={spec.min} onChange={(v) => patch({ min: v })} step="any" />
         <NumberField label="Max" value={spec.max} onChange={(v) => patch({ max: v })} step="any" />
       </div>
+      {spec.mode === 'sequence' && (
+        <div className="spec-seq">
+          <label className="field">
+            <span>
+              Values <em>({values.length} — slowly moves through, then repeats)</em>
+            </span>
+            <textarea
+              rows={3}
+              defaultValue={values.join(', ')}
+              onBlur={(e) => {
+                const next = parseValues(e.target.value);
+                patch({ values: next, min: Math.min(...next, spec.min), max: Math.max(...next, spec.max) });
+              }}
+            />
+          </label>
+        </div>
+      )}
     </div>
   );
 }

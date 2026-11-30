@@ -224,6 +224,12 @@ export function defaultConfig(): SimConfig {
     },
     fluctuation: { seed: 20240602, speed: 1 },
     extraNvram: {},
+    files: {
+      '/etc/motd':
+        'FreshTomato 2024.3 K26ARM USB AIO-128K\n' +
+        'Welcome to your router. Unauthorized access is prohibited.\n',
+      '/etc/issue': 'FreshTomato \\r \\l\n',
+    },
   };
 }
 

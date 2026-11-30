@@ -43,6 +43,9 @@ const ALWAYS_KEYS: Record<string, string> = {
   wl1_plcphdr: 'long',
   wl1_reg_mode: 'off',
   wl1_afterburner: 'off',
+  leddc: '0x000000ff',
+  wl0_leddc: '0x000000ff',
+  wl1_leddc: '0x000000ff',
 };
 
 /** Multi-line NVRAM value — exercises the backup/restore multi-line path. */
@@ -142,7 +145,9 @@ export function buildBaselineNvram(config: SimConfig): Record<string, string> {
   }
 
   nv.script_fire = SCRIPT_FIRE;
-  return nv;
+
+  // Imported capture data (filler keys, LED/GPIO keys, real scripts …) always wins
+  return { ...nv, ...config.extraNvram };
 }
 
 export class SimState {

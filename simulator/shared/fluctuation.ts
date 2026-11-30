@@ -51,6 +51,28 @@ export function valueAt(config: SimConfig, spec: FluctSpec, tSec: number): numbe
       v += spec.amplitude * noise(seed, Math.floor(tSec / p));
       break;
     }
+    case 'uniform': {
+      // Random between min and max, redrawn every period
+      v = spec.min + hash01(seed, Math.floor(tSec / p) + 17) * (spec.max - spec.min);
+      break;
+    }
+    case 'sequence': {
+      // Slowly move through the value array, then repeat. Smooth interpolation
+      // between consecutive elements (and from the last back to the first).
+      const values = spec.values ?? [];
+      if (values.length === 0) break;
+      if (values.length === 1) {
+        v = values[0];
+        break;
+      }
+      const pos = tSec / p;
+      const i0 = ((Math.floor(pos) % values.length) + values.length) % values.length;
+      const i1 = (i0 + 1) % values.length;
+      const f = pos - Math.floor(pos);
+      const eased = f * f * (3 - 2 * f); // smoothstep — "slowly moves" between elements
+      v = values[i0] + (values[i1] - values[i0]) * eased;
+      break;
+    }
     case 'walk': {
       // Mean-reverting random walk (Ornstein-Uhlenbeck-ish) in closed form so it
       // stays a pure function of t. Stationary spread ≈ amplitude.
