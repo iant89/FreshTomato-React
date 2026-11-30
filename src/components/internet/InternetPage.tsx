@@ -44,8 +44,6 @@ export function InternetPage() {
         ipaddr: wan.proto === 'static' ? wan.ipaddr : f.ipaddr,
         netmask: wan.netmask || f.netmask,
         gateway: wan.proto === 'static' ? wan.gateway : f.gateway,
-        pppUser: wan.proto === 'pppoe' ? wan.username : f.pppUser,
-        pppPass: wan.proto === 'pppoe' ? wan.password : f.pppPass,
         dns: wan.dns?.length ? wan.dns.join(' ') : f.dns,
       }));
     }
@@ -81,7 +79,7 @@ export function InternetPage() {
   const dirty =
     type !== current ||
     (type === 'static' && (form.ipaddr !== (wan?.ipaddr || '') || form.netmask !== (wan?.netmask || '255.255.255.0') || form.gateway !== (wan?.gateway || ''))) ||
-    (type === 'pppoe' && (form.pppUser !== (wan?.username || '') || form.pppPass !== (wan?.password || ''))) ||
+    (type === 'pppoe' && Boolean(form.pppUser.trim() || form.pppPass)) ||
     Boolean(form.dns.trim());
   const canApply = type !== 'sta' && Object.keys(errors).length === 0 && dirty;
 
