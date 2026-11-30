@@ -12,6 +12,7 @@ import { ErrorState, LoadingState } from '../common/States';
 import { Toggle } from '../common/Toggle';
 import { PortsCard } from './PortsCard';
 import { PortForwardCard } from './PortForwardCard';
+import { StaticLeasesCard } from './StaticLeasesCard';
 
 type DnsMode = 'isp' | 'cloudflare' | 'google' | 'quad9' | 'custom';
 
@@ -97,6 +98,7 @@ export function NetworkPage() {
       <PortsCard />
 
       {advanced && <PortForwardCard />}
+      {advanced && <StaticLeasesCard />}
 
       <div className="grid grid-2">
         <Card>

@@ -188,6 +188,25 @@ export function parsePortForwardRules(raw: string): PortForwardRule[] {
     });
 }
 
+export interface StaticLease {
+  mac: string;
+  ip: string;
+  name: string;
+  enabled: boolean;
+}
+
+/** Parses NVRAM `dhcpd_static`: reservations are "MAC<IP<name<enabled" joined by ">". */
+export function parseStaticLeases(raw: string): StaticLease[] {
+  return raw
+    .split('>')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const [mac, ip, name = '', enabled = '1'] = entry.split('<');
+      return { mac, ip, name, enabled: enabled === '1' };
+    });
+}
+
 export interface WifiScanResult {
   ssid: string;
   bssid: string;

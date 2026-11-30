@@ -19,7 +19,9 @@ import {
   type CommandResult,
   type LanConfigUpdate,
   type PortForwardRule,
+  type StaticLease,
   parsePortForwardRules,
+  parseStaticLeases,
   type RadioInfo,
   type RouterDevice,
   type RouterInfo,
@@ -805,6 +807,15 @@ class RouterService {
     );
     await this.refreshRadios();
     return Boolean(res);
+  }
+
+  async getStaticLeases(): Promise<StaticLease[] | null> {
+    try {
+      const values = await this.api.getNvramValues(['dhcpd_static']);
+      return parseStaticLeases(values.dhcpd_static ?? '');
+    } catch {
+      return null;
+    }
   }
 
   async getPortForwards(): Promise<PortForwardRule[] | null> {
