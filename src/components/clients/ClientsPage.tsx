@@ -12,6 +12,7 @@ import { EmptyState, ErrorState, LoadingState } from '../common/States';
 import { ClientCard } from './ClientCard';
 import { ClientDetails } from './ClientDetails';
 import { ClientTable } from './ClientTable';
+import { MacAddressModal } from './MacAddressInfo';
 
 type Filter = 'all' | 'online' | 'blocked' | 'wired' | 'wireless';
 
@@ -21,6 +22,7 @@ export function ClientsPage() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [openMac, setOpenMac] = useState<string | null>(null);
+  const [decodeMac, setDecodeMac] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
   const filtered = useMemo(() => {
@@ -36,6 +38,8 @@ export function ClientsPage() {
   }, [devices, query, filter]);
 
   const open = devices.find((d) => d.mac === openMac) ?? null;
+  // The decoder works from the MAC alone, so it still opens if the device goes offline mid-click.
+  const decoding = devices.find((d) => d.mac === decodeMac) ?? null;
   const filters: { id: Filter; label: string; count: number }[] = [
     { id: 'all', label: 'All', count: counts.total },
     { id: 'online', label: 'Online', count: counts.online },
@@ -88,14 +92,20 @@ export function ClientsPage() {
       ) : mobile ? (
         <div className="client-cards">
           {filtered.map((d) => (
-            <ClientCard key={d.mac} device={d} onOpen={() => openDevice(d)} />
+            <ClientCard key={d.mac} device={d} onOpen={() => openDevice(d)} onOpenMac={() => setDecodeMac(d.mac)} />
           ))}
         </div>
       ) : (
-        <ClientTable devices={filtered} onOpen={openDevice} />
+        <ClientTable devices={filtered} onOpen={openDevice} onOpenMac={(d) => setDecodeMac(d.mac)} />
       )}
 
       <ClientDetails device={open} onClose={() => setOpenMac(null)} />
+      <MacAddressModal
+        mac={decodeMac ?? ''}
+        deviceName={decoding?.name}
+        open={decodeMac !== null}
+        onClose={() => setDecodeMac(null)}
+      />
       <AddDeviceModal open={adding} onClose={() => setAdding(false)} onAdd={addManualDevice} />
     </div>
   );

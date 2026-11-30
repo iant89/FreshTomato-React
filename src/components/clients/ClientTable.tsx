@@ -2,8 +2,17 @@ import type { ClientDevice } from '../../services/types';
 import { DEVICE_TYPE_LABELS } from '../../services/format';
 import { DeviceIcon } from '../common/DeviceIcon';
 import { ClientStatus, ConnectionInfo, InternetToggle } from './ClientStatus';
+import { MacAddressButton } from './MacAddressInfo';
 
-export function ClientTable({ devices, onOpen }: { devices: ClientDevice[]; onOpen: (d: ClientDevice) => void }) {
+export function ClientTable({
+  devices,
+  onOpen,
+  onOpenMac,
+}: {
+  devices: ClientDevice[];
+  onOpen: (d: ClientDevice) => void;
+  onOpenMac: (d: ClientDevice) => void;
+}) {
   return (
     <div className="card card--flush">
       <div className="table-wrap">
@@ -47,7 +56,9 @@ export function ClientTable({ devices, onOpen }: { devices: ClientDevice[]; onOp
                 </td>
                 <td>
                   <div className="mono">{d.ip || '—'}</div>
-                  <div className="device-sub mono">{d.mac}</div>
+                  <div className="device-sub">
+                    <MacAddressButton mac={d.mac} label={d.name} onOpen={() => onOpenMac(d)} />
+                  </div>
                 </td>
                 <td className="muted">
                   <ConnectionInfo device={d} />

@@ -12,7 +12,7 @@ It talks to the router through FreshTomato's own endpoints (`shell.cgi`, `tomato
 - **Internet / Network**: WAN connection details, DHCP lease, DNS, LAN and DHCP server settings, and a switch-port map built from the router's VLAN layout.
 - **Wi-Fi**: per-radio settings with the driver's own legal channel list, a nearby-network scanner, and a Wireless Client (repeater) wizard.
 - **Spectrum analyzer**: live 2.4 GHz and 5 GHz occupancy charts, channel-quality bars with the ideal channel highlighted, and a sortable table of every visible network.
-- **Clients**: device list with signal, band and address details, per-device internet blocking and Wake-on-LAN.
+- **Clients**: device list with signal, band and address details, per-device internet blocking and Wake-on-LAN. Click any MAC address for a decoder: OUI/vendor, multicast and locally-administered flag bits, the per-octet bit pattern, and colon / hyphen / dotted / binary / integer forms.
 - **Access control**: time-based internet access rules.
 - **System**: backup and guarded restore, explicit commit of pending changes, reboot.
 - **Diagnostics**: ping, DNS lookup, traceroute, interfaces, ARP table, a parsed **NVRAM inspector**, and a router shell.

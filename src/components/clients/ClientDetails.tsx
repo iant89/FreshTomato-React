@@ -11,11 +11,13 @@ import { SelectField, TextField } from '../common/Field';
 import { SignalBars } from '../common/Meter';
 import { Drawer } from '../common/Overlay';
 import { ClientStatus, connectionText, InternetToggle } from './ClientStatus';
+import { MacAddressButton, MacAddressModal } from './MacAddressInfo';
 
 export function ClientDetails({ device, onClose }: { device: ClientDevice | null; onClose: () => void }) {
   const { setInternetAccess, wake, setAlias, removeManualDevice } = useDevices();
   const [name, setName] = useState('');
   const [type, setType] = useState<DeviceType>('unknown');
+  const [macOpen, setMacOpen] = useState(false);
   const [toggleAccess, toggling] = useAction((allow: boolean) => setInternetAccess(device!, allow));
   const [sendWake, waking] = useAction(() => wake(device!));
 
@@ -64,7 +66,7 @@ export function ClientDetails({ device, onClose }: { device: ClientDevice | null
             <span className="mono">{device.ip || '—'}</span>
           </Row>
           <Row label="MAC Address">
-            <span className="mono">{device.mac}</span>
+            <MacAddressButton mac={device.mac} label={device.name} onOpen={() => setMacOpen(true)} />
           </Row>
           <Row label="Interface">
             <span className="mono">{device.wirelessIfname ?? device.iface}</span>
@@ -161,6 +163,8 @@ export function ClientDetails({ device, onClose }: { device: ClientDevice | null
           </div>
         </div>
       </details>
+
+      <MacAddressModal mac={device.mac} deviceName={device.name} open={macOpen} onClose={() => setMacOpen(false)} />
     </Drawer>
   );
 }
