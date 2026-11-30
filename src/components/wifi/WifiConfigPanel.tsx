@@ -24,6 +24,7 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
   const [channel, setChannel] = useState('0');
   const [security, setSecurity] = useState<WirelessSecurityMode>('wpa2_personal');
   const [key, setKey] = useState('');
+  const [crypto, setCrypto] = useState<'aes' | 'tkip' | 'tkip+aes'>('aes');
   const [enabled, setEnabled] = useState(true);
   const [saving, setSaving] = useState(false);
   /** null = still loading, 'fallback' = driver list unavailable */
@@ -47,16 +48,17 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
     setSsid(radio.ssid);
     setChannel(radio.channel || '0');
     setSecurity(((radio.securityMode as WirelessSecurityMode) || 'wpa2_personal') as WirelessSecurityMode);
-    setKey(radio.wpaKey ?? '');
+    setKey('');
+    setCrypto(radio.crypto || 'aes');
     setEnabled(radio.enabled);
   }, [radio]);
 
   if (!radio) return null;
 
   const ssidError = !ssid.trim() ? 'Network name is required' : new TextEncoder().encode(ssid).length > 32 ? 'Maximum 32 characters' : null;
+  const keyChanged = key !== '';
   const keyError =
-    security !== 'disabled' && (key.length < 8 || key.length > 63) ? 'Password must be 8–63 characters' : null;
-  const keyChanged = key !== (radio.wpaKey ?? '');
+    security !== 'disabled' && keyChanged && (key.length < 8 || key.length > 63) ? 'Password must be 8–63 characters' : null;
   const widthLabel = radio.bandwidth ? `${radio.bandwidth} MHz${radio.bandwidth === 40 ? ` (${radio.sideband} sideband)` : ''}` : 'current width';
   const channelOptions =
     Array.isArray(driverChannels)
@@ -73,6 +75,7 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
       channel,
       securityMode: security,
       wpaKey: security === 'disabled' ? undefined : keyChanged ? key : undefined,
+      crypto,
       enabled,
     });
     setSaving(false);
@@ -151,7 +154,7 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
       />
 
       {security !== 'disabled' ? (
-        <PasswordField label="Password" value={key} onChange={(e) => setKey(e.target.value)} error={keyError} />
+        <PasswordField label="Password" value={key} onChange={(e) => setKey(e.target.value)} error={keyError} placeholder="Leave empty to keep current password" />
       ) : (
         <Callout tone="warning" icon={<TriangleAlert size={16} />}>
           Anyone nearby will be able to join this network.
@@ -162,13 +165,21 @@ export function WifiConfigPanel({ radio, onClose }: Props) {
         <summary>
           <ChevronRight size={16} aria-hidden /> Advanced
         </summary>
-        <dl className="kv" style={{ marginTop: 8 }}>
+        <SelectField
+          label="Cipher"
+          value={crypto}
+          onChange={(e) => setCrypto(e.target.value as ‘aes’ | ‘tkip’ | ‘tkip+aes’)}
+          options={[
+            { value: ‘aes’, label: ‘AES (CCMP)’ },
+            { value: ‘tkip’, label: ‘TKIP (legacy)’ },
+            { value: ‘tkip+aes’, label: ‘TKIP + AES’ },
+          ]}
+        />
+        <dl className="kv" style={{ marginTop: 12 }}>
           <dt>Interface</dt>
           <dd className="mono">{radio.ifname}</dd>
           <dt>NVRAM prefix</dt>
           <dd className="mono">{radio.nvramPrefix}</dd>
-          <dt>Cipher</dt>
-          <dd>AES</dd>
         </dl>
         <p className="field-hint mt-12">Channel width, transmit power and other radio options remain in FreshTomato’s classic interface.</p>
       </details>

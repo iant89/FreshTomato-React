@@ -102,6 +102,8 @@ export interface RadioInfo {
   securityMode?: WirelessSecurityMode | string;
   /** Configured passphrase (only ever shown on explicit request in the UI) */
   wpaKey?: string;
+  /** WPA cipher: aes, tkip, or tkip+aes */
+  crypto?: 'aes' | 'tkip' | 'tkip+aes';
   /** Channel width from wlX_nbw_cap (0=20, 1=40, 3=80 MHz) */
   bandwidth?: 20 | 40 | 80;
   /** 40 MHz control sideband (wlX_nctrlsb) */
@@ -145,6 +147,7 @@ export interface RadioConfigUpdate {
   channel?: string;
   securityMode?: WirelessSecurityMode;
   wpaKey?: string;
+  crypto?: 'aes' | 'tkip' | 'tkip+aes';
 }
 
 export interface WifiScanResult {
@@ -1202,7 +1205,7 @@ export class FreshTomatoClient {
    */
   async listRadios(): Promise<RadioInfo[]> {
     const nvramRes = await this.runShell(
-      'nvram show 2>/dev/null | grep -E "^wl[0-9]+(\\.[0-9]+)?_(ifname|ssid|nband|mode|channel|security_mode|wpa_psk|nbw_cap|nctrlsb)=" || true'
+      'nvram show 2>/dev/null | grep -E "^wl[0-9]+(\\.[0-9]+)?_(ifname|ssid|nband|mode|channel|security_mode|wpa_psk|crypto|nbw_cap|nctrlsb)=" || true'
     );
 
     const byPrefix = new Map<
@@ -1215,13 +1218,14 @@ export class FreshTomatoClient {
         channel?: string;
         security_mode?: string;
         wpa_psk?: string;
+        crypto?: string;
         nbw_cap?: string;
         nctrlsb?: string;
       }
     >();
     for (const line of nvramRes.output.split(/\r?\n/)) {
       const m = line.match(
-        /^(wl\d+(?:\.\d+)?)_(ifname|ssid|nband|mode|channel|security_mode|wpa_psk|nbw_cap|nctrlsb)=(.*)$/
+        /^(wl\d+(?:\.\d+)?)_(ifname|ssid|nband|mode|channel|security_mode|wpa_psk|crypto|nbw_cap|nctrlsb)=(.*)$/
       );
       if (!m) continue;
       const [, prefix, key, value] = m;
@@ -1233,6 +1237,7 @@ export class FreshTomatoClient {
       if (key === 'channel') entry.channel = value.trim();
       if (key === 'security_mode') entry.security_mode = value.trim();
       if (key === 'wpa_psk') entry.wpa_psk = value;
+      if (key === 'crypto') entry.crypto = value.trim();
       if (key === 'nbw_cap') entry.nbw_cap = value.trim();
       if (key === 'nctrlsb') entry.nctrlsb = value.trim();
       byPrefix.set(prefix, entry);
@@ -1264,6 +1269,7 @@ export class FreshTomatoClient {
         channel: meta.channel ?? byPrefix.get(parentPrefix)?.channel ?? '0',
         securityMode: meta.security_mode ?? 'disabled',
         wpaKey: meta.wpa_psk ?? '',
+        crypto: (meta.crypto ?? byPrefix.get(parentPrefix)?.crypto ?? 'aes') as 'aes' | 'tkip' | 'tkip+aes',
         bandwidth: bandwidthFromCap(meta.nbw_cap ?? byPrefix.get(parentPrefix)?.nbw_cap),
         sideband: (meta.nctrlsb ?? byPrefix.get(parentPrefix)?.nctrlsb) === 'upper' ? 'upper' : 'lower',
       });
@@ -1467,7 +1473,9 @@ export class FreshTomatoClient {
     if (cfg.channel !== undefined) vars[`${prefix}_channel`] = String(cfg.channel);
     if (cfg.securityMode !== undefined) {
       vars[`${prefix}_security_mode`] = cfg.securityMode;
-      vars[`${prefix}_crypto`] = 'aes';
+    }
+    if (cfg.crypto !== undefined) {
+      vars[`${prefix}_crypto`] = cfg.crypto;
     }
     if (cfg.wpaKey !== undefined) vars[`${prefix}_wpa_psk`] = cfg.wpaKey;
     await this.setNvram(vars, restartService);

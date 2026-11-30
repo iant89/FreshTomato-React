@@ -38,8 +38,18 @@ export function InternetPage() {
 
   const [form, setForm] = useState({ ipaddr: '', netmask: '255.255.255.0', gateway: '', dns: '', pppUser: '', pppPass: '' });
   useEffect(() => {
-    if (wan) setForm((f) => ({ ...f, ipaddr: wan.proto === 'static' ? wan.ipaddr : f.ipaddr, netmask: wan.netmask || f.netmask, gateway: wan.proto === 'static' ? wan.gateway : f.gateway }));
-  }, [wan?.proto]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (wan) {
+      setForm((f) => ({
+        ...f,
+        ipaddr: wan.proto === 'static' ? wan.ipaddr : f.ipaddr,
+        netmask: wan.netmask || f.netmask,
+        gateway: wan.proto === 'static' ? wan.gateway : f.gateway,
+        pppUser: wan.proto === 'pppoe' ? wan.username : f.pppUser,
+        pppPass: wan.proto === 'pppoe' ? wan.password : f.pppPass,
+        dns: wan.dns?.length ? wan.dns.join(' ') : f.dns,
+      }));
+    }
+  }, [wan?.proto]);
 
   const [confirm, setConfirm] = useState(false);
 
@@ -68,7 +78,11 @@ export function InternetPage() {
   }
 
   const set = (k: keyof typeof form) => (e: ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const dirty = type !== current || type === 'static' || type === 'pppoe' || Boolean(form.dns.trim());
+  const dirty =
+    type !== current ||
+    (type === 'static' && (form.ipaddr !== (wan?.ipaddr || '') || form.netmask !== (wan?.netmask || '255.255.255.0') || form.gateway !== (wan?.gateway || ''))) ||
+    (type === 'pppoe' && (form.pppUser !== (wan?.username || '') || form.pppPass !== (wan?.password || ''))) ||
+    Boolean(form.dns.trim());
   const canApply = type !== 'sta' && Object.keys(errors).length === 0 && dirty;
 
   return (

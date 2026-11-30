@@ -46,10 +46,10 @@ export function ConfirmDialog({ open, title, children, confirmLabel, busyLabel, 
               setBusy(true);
               try {
                 await onConfirm();
+                onClose();
               } finally {
                 setBusy(false);
                 setTyped('');
-                onClose();
               }
             }}
           >
