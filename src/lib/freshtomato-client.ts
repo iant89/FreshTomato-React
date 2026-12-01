@@ -264,13 +264,21 @@ export interface WanStatus {
 }
 
 export interface WanConfigUpdate {
-  proto: 'dhcp' | 'static' | 'pppoe';
+  proto: 'dhcp' | 'static' | 'pppoe' | 'pptp' | 'l2tp' | 'lte';
   ipaddr?: string;
   netmask?: string;
   gateway?: string;
   dns?: string[];
   pppUsername?: string;
   pppPassword?: string;
+  /** PPTP / L2TP tunnel server (host name or IPv4). */
+  tunnelServer?: string;
+  /** PPTP / L2TP: take the tunnel address by DHCP instead of the static fields. */
+  tunnelDhcp?: boolean;
+  /** LTE: modem device node, APN and SIM PIN (PIN only sent when given). */
+  modemDev?: string;
+  modemApn?: string;
+  modemPin?: string;
 }
 
 export interface RouterInfo {
@@ -969,11 +977,12 @@ export class FreshTomatoClient {
   async setNvram(
     variables: Record<string, string>,
     service?: string,
-    options: { commit?: boolean; verify?: boolean } = {}
+    options: { commit?: boolean; verify?: boolean; extraParams?: Record<string, string> } = {}
   ): Promise<{ ok: boolean; status: number }> {
     const issues = validateNvramWrite(variables);
     if (issues.length) throw new NvramValidationError(issues);
-    if (service && !/^[a-z0-9_-]+$/i.test(service)) throw new Error(`Invalid service name: ${service}`);
+    // "*" asks the router to re-initialise everything (used when the LAN address moves).
+    if (service && service !== '*' && !/^[a-z0-9_-]+$/i.test(service)) throw new Error(`Invalid service name: ${service}`);
 
     // Build-specific keys are only written when this router already has them
     const presenceOnly = Object.keys(variables).filter((k) => findNvramSpec(k)?.onlyIfPresent);
@@ -997,6 +1006,7 @@ export class FreshTomatoClient {
     // tomato.cgi commits to flash after a save unless _commit=0 is sent.
     params.set('_commit', options.commit ? '1' : '0');
     if (service) params.set('_service', service);
+    for (const [key, value] of Object.entries(options.extraParams ?? {})) params.set(key, value);
     for (const [key, value] of Object.entries(cgiVars)) params.set(key, value);
 
     if (Object.keys(cgiVars).length || service) {
@@ -2096,6 +2106,22 @@ export class FreshTomatoClient {
       vars.wan_ppp_username = update.pppUsername ?? '';
       if (update.pppPassword !== undefined) vars.wan_ppp_passwd = update.pppPassword;
     }
+    if (update.proto === 'pptp' || update.proto === 'l2tp') {
+      vars.wan_ppp_username = update.pppUsername ?? '';
+      if (update.pppPassword !== undefined) vars.wan_ppp_passwd = update.pppPassword;
+      vars[`wan_${update.proto}_server_ip`] = update.tunnelServer ?? '';
+      vars.wan_pptp_dhcp = update.tunnelDhcp ? '1' : '0';
+      if (!update.tunnelDhcp) {
+        vars.wan_ipaddr = assertIpv4(update.ipaddr ?? '');
+        vars.wan_netmask = assertIpv4(update.netmask ?? '');
+        vars.wan_gateway = assertIpv4(update.gateway ?? '');
+      }
+    }
+    if (update.proto === 'lte') {
+      vars.wan_modem_dev = update.modemDev ?? '';
+      vars.wan_modem_apn = update.modemApn ?? '';
+      if (update.modemPin !== undefined && update.modemPin !== '') vars.wan_modem_pin = update.modemPin;
+    }
     if (update.dns !== undefined && update.dns.length) {
       vars.wan_dns = update.dns.map(assertIpv4).join(' ');
       vars.wan_dns_auto = '0';
@@ -2107,6 +2133,76 @@ export class FreshTomatoClient {
       command: `nvram set wan_proto=${update.proto} ... && service wan-restart`,
       output: 'Internet settings applied',
     };
+  }
+
+  /**
+   * Moves the router's LAN address. The router applies it with `_moveip=1` and then
+   * re-initialises (`_service=*`), so the old address stops answering. Read-back is
+   * skipped because the router is no longer reachable there. The caller must show the
+   * new address to reconnect at.
+   */
+  async setLanAddress(update: { ipaddr: string; netmask: string; gateway?: string; dhcpStart: string; dhcpEnd: string }): Promise<CommandResult> {
+    const vars: Record<string, string> = {
+      lan_ipaddr: assertIpv4(update.ipaddr),
+      lan_netmask: assertIpv4(update.netmask),
+      dhcpd_startip: assertIpv4(update.dhcpStart),
+      dhcpd_endip: assertIpv4(update.dhcpEnd),
+      dhcp_moveip: '0',
+    };
+    if (update.gateway) vars.lan_gateway = assertIpv4(update.gateway);
+    await this.setNvram(vars, '*', { verify: false, extraParams: { _moveip: '1' } });
+    return {
+      ok: true,
+      status: 200,
+      command: 'nvram set lan_ipaddr=… lan_netmask=… && restart all (SIGHUP init)',
+      output: `Router address changed to ${update.ipaddr}`,
+    };
+  }
+
+  /**
+   * Factory reset: POSTs mode=1 to defaults.cgi, which sets restore_defaults and reboots.
+   * (mode=2, the NVRAM erase, is left to the classic interface on purpose.)
+   */
+  async factoryReset(): Promise<CommandResult> {
+    const httpId = await this.ensureHttpId();
+    await this.requestText('/defaults.cgi', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _http_id: httpId, mode: '1' }).toString(),
+    });
+    return { ok: true, status: 200, command: 'defaults.cgi mode=1', output: 'Restoring default settings' };
+  }
+
+  /**
+   * Uploads a firmware image to upgrade.cgi, the same request the classic Upgrade page
+   * makes. The router checks and writes it, then reboots. Callers must check the file
+   * first (see checkFirmwareFile in firmware.ts).
+   */
+  async uploadFirmware(file: File, eraseSettings: boolean): Promise<CommandResult> {
+    const httpId = await this.ensureHttpId();
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const params = new URLSearchParams({ _http_id: httpId, _reset: eraseSettings ? '1' : '0' });
+    await this.requestText(`/upgrade.cgi?${params.toString()}`, { method: 'POST', body: form }, 15 * 60_000);
+    return { ok: true, status: 200, command: `upgrade.cgi (${file.name})`, output: 'Firmware sent. The router is writing it and will reboot.' };
+  }
+
+  /** Reads the local web interface ports. */
+  async getAdminPorts(): Promise<{ http: string; https: string }> {
+    const values = await this.getNvramValues(['http_lanport', 'https_lanport']);
+    return { http: values.http_lanport ?? '', https: values.https_lanport ?? '' };
+  }
+
+  /**
+   * Changes the local HTTP and/or HTTPS port and restarts the admin service. The router
+   * stops answering on the old port as this runs, so read-back is skipped.
+   */
+  async setAdminPorts(update: { http?: number; https?: number }): Promise<CommandResult> {
+    const vars: Record<string, string> = {};
+    if (update.http !== undefined) vars.http_lanport = String(update.http);
+    if (update.https !== undefined) vars.https_lanport = String(update.https);
+    await this.setNvram(vars, 'admin-restart', { verify: false });
+    return { ok: true, status: 200, command: 'nvram set http_lanport/https_lanport && service admin-restart', output: 'Admin ports changed' };
   }
 
   /** Reads the static routes (`routes_static`). */
