@@ -1313,15 +1313,28 @@ export class FreshTomatoClient {
       byPrefix.set(prefix, entry);
     }
 
-    const radios: RadioInfo[] = [];
-    for (const [nvramPrefix, meta] of byPrefix.entries()) {
-      const isVirtual = nvramPrefix.includes('.');
-      const ifname = meta.ifname || nvramPrefix;
-      if (!IFNAME_REGEX.test(ifname)) continue;
+    const entries = Array.from(byPrefix.entries()).map(([nvramPrefix, meta]) => ({
+      nvramPrefix,
+      meta,
+      ifname: meta.ifname || nvramPrefix,
+    })).filter((e) => IFNAME_REGEX.test(e.ifname));
 
-      const stateRes = await this.runShell(`wl -i ${ifname} radio 2>/dev/null || echo "1"`);
-      const lastDigit = stateRes.output.trim().match(/[01]$/)?.[0] ?? '1';
-      const enabled = lastDigit === '0';
+    // One round trip for every interface's radio state (was one request per interface)
+    const radioStates = new Map<string, boolean>();
+    if (entries.length) {
+      const stateRes = await this.runShell(
+        entries.map((e) => `echo "${e.ifname} $(wl -i ${e.ifname} radio 2>/dev/null || echo 1)"`).join('; ')
+      );
+      for (const line of stateRes.output.split(/\r?\n/)) {
+        const [ifname, value = ''] = line.trim().split(/\s+/);
+        if (ifname) radioStates.set(ifname, value.match(/[01]$/)?.[0] === '0');
+      }
+    }
+
+    const radios: RadioInfo[] = [];
+    for (const { nvramPrefix, meta, ifname } of entries) {
+      const isVirtual = nvramPrefix.includes('.');
+      const enabled = radioStates.get(ifname) ?? false;
 
       const parentPrefix = nvramPrefix.split('.')[0];
       const nband = meta.nband ?? byPrefix.get(parentPrefix)?.nband;
@@ -1630,7 +1643,7 @@ export class FreshTomatoClient {
   async listWirelessClients(): Promise<WirelessAssociation[]> {
     const res = await this.runShell(
       [
-        'for i in $(nvram show 2>/dev/null | grep -E "^wl[0-9]+(\\.[0-9]+)?_ifname=" | cut -d= -f2); do',
+        'for i in $(nvram get wl_ifnames) $(nvram get wl0_vifs) $(nvram get wl1_vifs); do',
         '  for m in $(wl -i $i assoclist 2>/dev/null | awk \'{print $2}\'); do',
         '    echo "$i $m $(wl -i $i rssi $m 2>/dev/null)";',
         '  done;',
@@ -1855,7 +1868,7 @@ export class FreshTomatoClient {
    * One lightweight shell call with everything the dashboard needs: uptime, CPU ticks,
    * memory, temperature, WAN counters, WAN settings and an internet reachability ping.
    */
-  async getSystemSnapshot(): Promise<SystemSnapshot> {
+  async getSystemSnapshot(options: { internet?: boolean } = {}): Promise<SystemSnapshot> {
     const wanKeys = [
       'wan_proto',
       'wan_ipaddr',
@@ -1899,7 +1912,9 @@ export class FreshTomatoClient {
       'temp',
       'echo "dmu=$(cat /proc/dmu/temperature 2>/dev/null)"; echo "tz=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)"; for i in $(nvram get wl_ifnames); do echo "wl:$i=$(wl -i $i phy_tempsense 2>/dev/null)"; done'
     );
-    const inet = await run('inet', 'ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1 && echo up || ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1 && echo up || echo down');
+    const inet = options.internet === false
+      ? ''
+      : await run('inet', 'ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1 && echo up || ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1 && echo up || echo down');
 
     // --- /proc: uptime, load, cpu, memory
     let uptime: number | null = null;
@@ -2195,7 +2210,16 @@ export class FreshTomatoClient {
     );
   }
 
-  private async requestText(path: string, init: RequestInit, timeoutMs = this.timeoutMs): Promise<string> {
+  /** Pending requests run one at a time, matching the router's single-threaded httpd. */
+  private requestQueue: Promise<unknown> = Promise.resolve();
+
+  private requestText(path: string, init: RequestInit, timeoutMs = this.timeoutMs): Promise<string> {
+    const run = this.requestQueue.then(() => this.sendRequest(path, init, timeoutMs));
+    this.requestQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async sendRequest(path: string, init: RequestInit, timeoutMs: number): Promise<string> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
