@@ -145,6 +145,39 @@ const rrule = (v: string) => {
   return ok;
 };
 
+/**
+ * Static routes: "dest<gateway<netmask<metric<iface<description" joined by ">".
+ * Same field order and interface names as the router's advanced-routing page.
+ */
+const ROUTE_INTERFACES = ['LAN', 'LAN1', 'LAN2', 'LAN3', 'WAN', 'WAN2', 'WAN3', 'WAN4', 'MAN', 'MAN2', 'MAN3', 'MAN4'];
+
+const staticRoutes = (v: string) => {
+  if (v === '') return ok;
+  if (v.length > 2048) return 'is longer than 2048 characters';
+  if (/[\r\n]/.test(v)) return 'must not contain line breaks';
+  for (const route of v.split('>')) {
+    const f = route.split('<');
+    if (f.length !== 6) return 'each route needs 6 "<"-separated fields (destination, gateway, netmask, metric, interface, description)';
+    const [dest, gateway, mask, metric, iface, desc] = f;
+    if (usableIpv4(dest) !== null) return `destination "${dest}" must be an IPv4 address`;
+    if (usableIpv4(gateway) !== null) return `gateway "${gateway}" must be an IPv4 address`;
+    if (netmask(mask) !== null) return `netmask "${mask}" is not a valid subnet mask`;
+    if (!/^\d+$/.test(metric) || Number(metric) > 4294967295) return 'metric must be a whole number from 0 to 4294967295';
+    if (!ROUTE_INTERFACES.includes(iface)) return `interface "${iface}" must be one of: ${ROUTE_INTERFACES.join(', ')}`;
+    if (desc.length > 50) return 'description is too long (50 characters max)';
+  }
+  return ok;
+};
+
+/** Dynamic DNS client: "provider<user:pass<host<wildcard<mx<backupmx<custom|token". */
+const ddnsClient = (v: string) => {
+  if (v === '') return ok;
+  if (v.length > 2048) return 'is longer than 2048 characters';
+  if (/[\r\n]/.test(v)) return 'must not contain line breaks';
+  if (!/^[a-z0-9-]+</.test(v) && !/^[a-z0-9-]+$/.test(v)) return 'must start with a provider code such as dyndns';
+  return ok;
+};
+
 // ---------------------------------------------------------------------------
 // Registry
 // ---------------------------------------------------------------------------
@@ -298,9 +331,9 @@ export const NVRAM_SCHEMA: NvramKeySpec[] = [
     pattern: /^wan_proto$/,
     label: 'Internet connection type',
     description: 'How the router obtains its WAN address.',
-    values: { dhcp: 'Automatic (DHCP)', static: 'Static IP', pppoe: 'PPPoE' },
-    format: 'dhcp | static | pppoe (others exist but are not written by this UI)',
-    validate: oneOf('dhcp', 'static', 'pppoe'),
+    values: { dhcp: 'Automatic (DHCP)', static: 'Static IP', pppoe: 'PPPoE', pptp: 'PPTP', l2tp: 'L2TP', lte: '4G/LTE modem' },
+    format: 'dhcp | static | pppoe | pptp | l2tp | lte (ppp3g is not written by this UI)',
+    validate: oneOf('dhcp', 'static', 'pppoe', 'pptp', 'l2tp', 'lte'),
     risk: 'high',
     impact: 'Wrong type means no internet until corrected; LAN access is unaffected.',
     service: 'wan-restart',
@@ -484,6 +517,201 @@ export const NVRAM_SCHEMA: NvramKeySpec[] = [
     service: 'restrict-restart',
     path: 'cgi',
     verified: true,
+  },
+
+  {
+    name: 'http_lanport',
+    pattern: /^http_lanport$/,
+    label: 'Local HTTP port',
+    description: 'Local port the router web interface listens on (default 80). Changing it means reconnecting at the new port.',
+    format: 'whole number from 2 to 65535',
+    validate: intRange(2, 65535),
+    risk: 'high',
+    impact: 'You lose the connection to the router page until you reconnect at the new port.',
+    service: 'admin-restart',
+    path: 'cgi',
+    verified: true,
+  },
+  {
+    name: 'https_lanport',
+    pattern: /^https_lanport$/,
+    label: 'Local HTTPS port',
+    description: 'Local port the router web interface listens on (default 443). Changing it means reconnecting at the new port.',
+    format: 'whole number from 2 to 65535',
+    validate: intRange(2, 65535),
+    risk: 'high',
+    impact: 'You lose the connection to the router page until you reconnect at the new port.',
+    service: 'admin-restart',
+    path: 'cgi',
+    verified: true,
+  },
+
+  // ----- Router (LAN) address. Changing it drops the connection to the router -----
+  {
+    name: 'lan_ipaddr',
+    pattern: /^lan_ipaddr$/,
+    label: 'Router address',
+    description: 'The router’s own address on your home network. Changing it means reconnecting at the new address.',
+    format: 'IPv4 address',
+    validate: usableIpv4,
+    risk: 'high',
+    impact: 'You lose the connection to the router page until you reconnect at the new address.',
+    service: '*',
+    path: 'cgi',
+    verified: true,
+  },
+  {
+    name: 'lan_netmask',
+    pattern: /^lan_netmask$/,
+    label: 'Router subnet mask',
+    description: 'Subnet mask of the home network.',
+    format: 'subnet mask, e.g. 255.255.255.0',
+    validate: netmask,
+    risk: 'high',
+    impact: 'Wrong mask cuts off devices outside the new range.',
+    service: '*',
+    path: 'cgi',
+    verified: true,
+  },
+  {
+    name: 'lan_gateway',
+    pattern: /^lan_gateway$/,
+    label: 'LAN gateway',
+    description: 'Default gateway for the LAN (used only when set).',
+    format: 'IPv4 address',
+    validate: (v) => (v === '' || usableIpv4(v) === null ? ok : 'must be an IPv4 address'),
+    risk: 'medium',
+    impact: 'Wrong gateway breaks routing for LAN devices.',
+    service: '*',
+    path: 'cgi',
+    verified: true,
+  },
+  {
+    name: 'dhcp_moveip',
+    pattern: /^dhcp_moveip$/,
+    label: 'Automatic LAN address helper',
+    description: 'GUI helper for automatic IP change. Always 0 for a manual change.',
+    format: '0',
+    validate: oneOf('0'),
+    risk: 'low',
+    impact: 'Used only by the classic UI.',
+    service: '*',
+    path: 'cgi',
+    verified: true,
+  },
+
+  // ----- Tunnel and modem WAN types (Advanced > Internet) -----
+  {
+    name: 'wan_pptp_server_ip',
+    pattern: /^wan_pptp_server_ip$/,
+    label: 'PPTP server',
+    description: 'Address or host name of the PPTP tunnel server (wan_proto=pptp).',
+    format: 'IPv4 address or host name, up to 128 characters',
+    validate: all(length(0, 128), noControl),
+    risk: 'medium',
+    impact: 'PPTP cannot connect. The internet stays down until corrected.',
+    service: 'wan-restart',
+    path: 'cgi',
+    verified: true,
+  },
+  {
+    name: 'wan_l2tp_server_ip',
+    pattern: /^wan_l2tp_server_ip$/,
+    label: 'L2TP server',
+    description: 'Address or host name of the L2TP tunnel server (wan_proto=l2tp).',
+    format: 'IPv4 address or host name, up to 128 characters',
+    validate: all(length(0, 128), noControl),
+    risk: 'medium',
+    impact: 'L2TP cannot connect. The internet stays down until corrected.',
+    service: 'wan-restart',
+    path: 'cgi',
+    verified: true,
+  },
+  {
+    name: 'wan_pptp_dhcp',
+    pattern: /^wan_pptp_dhcp$/,
+    label: 'Use DHCP on tunnel',
+    description: '1 = take the tunnel address by DHCP, 0 = use the static address fields.',
+    format: '0 or 1',
+    validate: oneOf('0', '1'),
+    risk: 'medium',
+    impact: 'Wrong value gives the tunnel no address.',
+    service: 'wan-restart',
+    path: 'cgi',
+    verified: true,
+  },
+  {
+    name: 'wan_modem_dev',
+    pattern: /^wan_modem_dev$/,
+    label: 'Modem device',
+    description: 'Device node of the USB modem, for example /dev/ttyUSB0 or /dev/cdc-wdm1.',
+    format: 'device path, up to 14 characters',
+    validate: (v) => (v === '' || (/^\/dev\/[A-Za-z0-9_-]{1,10}$/.test(v) || /^[A-Za-z0-9_-]{1,14}$/.test(v)) ? ok : 'must be a device such as /dev/ttyUSB0'),
+    risk: 'medium',
+    impact: 'Wrong device means the modem never connects.',
+    service: 'wan-restart',
+    path: 'cgi',
+    verified: true,
+  },
+  {
+    name: 'wan_modem_apn',
+    pattern: /^wan_modem_apn$/,
+    label: 'Modem APN',
+    description: 'Access point name from your mobile carrier. Empty = not sent.',
+    format: 'up to 25 characters',
+    validate: all(length(0, 25), noControl),
+    risk: 'medium',
+    impact: 'Wrong APN means no mobile data.',
+    service: 'wan-restart',
+    path: 'cgi',
+    verified: true,
+  },
+  {
+    name: 'wan_modem_pin',
+    pattern: /^wan_modem_pin$/,
+    label: 'SIM PIN',
+    description: 'PIN for the SIM card. Leave empty if the SIM has no PIN.',
+    format: 'up to 6 digits',
+    validate: (v) => (v === '' || /^\d{1,6}$/.test(v) ? ok : 'must be up to 6 digits'),
+    risk: 'medium',
+    impact: 'A wrong PIN can lock the SIM after a few tries.',
+    service: 'wan-restart',
+    path: 'cgi',
+    verified: true,
+    secret: true,
+  },
+
+  // ----- Static routes (Advanced > Network) -----
+  {
+    name: 'routes_static',
+    pattern: /^routes_static$/,
+    label: 'Static routes',
+    description:
+      'Routes joined by ">". Each route is destination<gateway<netmask<metric<interface<description. Interface is LAN, LAN1–LAN3, WAN, WAN2–WAN4 or MAN, MAN2–MAN4 (same names as the router UI).',
+    format: 'routes separated by ">", fields separated by "<" (max 2048 chars)',
+    validate: staticRoutes,
+    risk: 'medium',
+    impact: 'A wrong route can send traffic for a network to the wrong interface or drop it, including management traffic.',
+    service: 'routing-restart',
+    path: 'cgi',
+    verified: true,
+  },
+
+  // ----- Dynamic DNS (Basic > Dynamic DNS), one slot per client 0–3 -----
+  {
+    name: 'ddnsx<N>',
+    pattern: /^ddnsx[0-3]$/,
+    label: 'Dynamic DNS client',
+    description:
+      'provider<user:password<hostname<wildcard<mx<backup-mx<custom-url-or-token, fields separated by "<". An empty value disables the client. Fields a provider does not use are left empty.',
+    format: 'fields separated by "<" (max 2048 chars); first field is the provider code or empty',
+    validate: ddnsClient,
+    risk: 'low',
+    impact: 'A wrong provider or credentials stops dynamic DNS updates. Your public name then points to an old address.',
+    service: 'ddns-restart',
+    path: 'cgi',
+    verified: true,
+    secret: true, // the value holds the DDNS password, so it is masked everywhere
   },
 ];
 

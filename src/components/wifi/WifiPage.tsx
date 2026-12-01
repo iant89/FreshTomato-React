@@ -15,7 +15,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { WifiConfigPanel } from './WifiConfigPanel';
 import { WifiRadioCard } from './WifiRadioCard';
 import { WifiScanner } from './WifiScanner';
-import { channelLabel, modeLabel, radioTitle, scanSelection, securityLabel } from './labels';
+import { modeLabel, radioTitle, scanSelection, securityLabel } from './labels';
 
 export function WifiPage() {
   const wifi = useWifi();
@@ -88,9 +88,6 @@ export function WifiPage() {
                 <StatusText tone={r.enabled ? 'success' : 'neutral'}>{r.enabled ? (r.mode === 'sta' ? 'Wireless Client' : 'Enabled') : 'Disabled'}</StatusText>
               </div>
               <div className="ssid mt-8">{r.ssid || '—'}</div>
-              <div className="muted mt-4" style={{ fontSize: 13 }}>
-                Channel {channelLabel(r.channel)} · {securityLabel(r.securityMode)}
-              </div>
               <div className="mt-12">
                 <Button size="sm" icon={<Settings2 size={15} />} onClick={() => setEditing(r)}>
                   Configure

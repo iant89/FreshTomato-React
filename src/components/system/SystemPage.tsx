@@ -16,6 +16,9 @@ import { Toggle } from '../common/Toggle';
 import { BackupPanel } from './BackupPanel';
 import { SystemLogCard } from './SystemLogCard';
 import { useUi } from '../../app/ui';
+import { FirmwareCard } from './FirmwareCard';
+import { AdminPortsCard } from './AdminPortsCard';
+import { FactoryResetCard } from './FactoryResetCard';
 
 export function SystemPage() {
   const { service, settings, rebooting, status } = useRouter();
@@ -62,8 +65,8 @@ export function SystemPage() {
               <Row label="Build date">{v(system?.firmwareDate || '—')}</Row>
               {live?.cfeVersion && <Row label="Bootloader (CFE)">{live.cfeVersion}</Row>}
             </div>
-            <p className="field-hint mt-12">Firmware upgrades are performed from FreshTomato’s classic interface (Administration › Upgrade).</p>
           </Card>
+          {advanced && <FirmwareCard />}
           <Card>
             <CardHead label="NVRAM" icon={<Database size={15} />} />
             {nvTotal ? (
@@ -124,6 +127,9 @@ export function SystemPage() {
           </div>
         </div>
       </Card>
+
+      {advanced && <AdminPortsCard />}
+      {advanced && <FactoryResetCard />}
 
       <div className="grid grid-2">
         <Card>

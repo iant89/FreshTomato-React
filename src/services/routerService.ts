@@ -32,6 +32,7 @@ import {
   type WirelessSecurityMode,
 } from '../lib/freshtomato-client';
 import type { RouterApi } from '../lib/router-api';
+import type { StaticRoute } from '../lib/static-routes';
 import { DEFAULT_ROUTER_PATH, proxyRawRouterUrl, resolveRouterUrl } from '../lib/router-url';
 import { inferDeviceType, isAlwaysRule, prettifyRuleName, ruleTargets, toFriendlyError } from './format';
 import type {
@@ -873,6 +874,41 @@ class RouterService {
     }
   }
 
+  async getStaticRoutes(): Promise<StaticRoute[] | null> {
+    try {
+      return await this.api.listStaticRoutes();
+    } catch {
+      return null;
+    }
+  }
+
+  async saveStaticRoutes(routes: StaticRoute[]): Promise<boolean> {
+    const res = await this.run(() => this.api.setStaticRoutes(routes), {
+      success: 'Static routes applied',
+      errorTitle: 'Couldn’t save static routes',
+      pending: ['network', `${routes.length} static route${routes.length === 1 ? '' : 's'}`],
+    });
+    return Boolean(res);
+  }
+
+  /** Reads one Dynamic DNS client slot (0–3) as the raw packed value. */
+  async getDdnsClient(slot: number): Promise<string | null> {
+    try {
+      return await this.api.getDdnsClient(slot);
+    } catch {
+      return null;
+    }
+  }
+
+  async saveDdnsClient(slot: number, value: string): Promise<boolean> {
+    const res = await this.run(() => this.api.setDdnsClient(slot, value), {
+      success: value ? 'Dynamic DNS settings applied' : 'Dynamic DNS disabled',
+      errorTitle: 'Couldn’t save Dynamic DNS settings',
+      pending: ['internet', value ? 'Dynamic DNS' : 'Dynamic DNS off'],
+    });
+    return Boolean(res);
+  }
+
   async getPortForwards(): Promise<PortForwardRule[] | null> {
     try {
       const values = await this.api.getNvramValues(['portforward']);
@@ -1021,6 +1057,17 @@ class RouterService {
     return Boolean(res);
   }
 
+  /**
+   * Moves the router's LAN address. The router drops this connection as it applies the
+   * change, so the UI must tell the user where to reconnect.
+   */
+  async changeLanAddress(update: { ipaddr: string; netmask: string; gateway?: string; dhcpStart: string; dhcpEnd: string }): Promise<boolean> {
+    const res = await this.run(() => this.api.setLanAddress(update), {
+      errorTitle: 'Couldn’t change the router address',
+    });
+    return Boolean(res);
+  }
+
   async saveLan(update: LanConfigUpdate, summary: string): Promise<boolean> {
     const res = await this.run(() => this.api.setLanConfig(update), {
       success: 'Network settings applied',
@@ -1099,9 +1146,43 @@ class RouterService {
     return Boolean(res);
   }
 
+  async getAdminPorts(): Promise<{ http: string; https: string } | null> {
+    try {
+      return await this.api.getAdminPorts();
+    } catch {
+      return null;
+    }
+  }
+
+  /** Changes the local web ports. The connection to this page ends as the admin service restarts. */
+  async changeAdminPorts(update: { http?: number; https?: number }): Promise<boolean> {
+    const res = await this.run(() => this.api.setAdminPorts(update), { errorTitle: 'Couldn’t change the router web ports' });
+    return Boolean(res);
+  }
+
+  async factoryReset(): Promise<boolean> {
+    const res = await this.run(() => this.api.factoryReset(), { errorTitle: 'Couldn’t restore default settings' });
+    if (!res) return false;
+    this.awaitRouterBack();
+    return true;
+  }
+
+  async uploadFirmware(file: File, eraseSettings: boolean): Promise<boolean> {
+    const res = await this.run(() => this.api.uploadFirmware(file, eraseSettings), { errorTitle: 'Firmware upload failed' });
+    if (!res) return false;
+    this.awaitRouterBack();
+    return true;
+  }
+
   async reboot(): Promise<boolean> {
     const res = await this.run(() => this.api.reboot(), { errorTitle: 'Couldn’t reboot' });
     if (!res) return false;
+    this.awaitRouterBack();
+    return true;
+  }
+
+  /** Shows the restarting state and reconnects once the router answers again. */
+  private awaitRouterBack() {
     this.set({ rebooting: true });
     this.toast('warning', 'Router is restarting', 'This usually takes about a minute.');
     const started = Date.now();
@@ -1124,7 +1205,6 @@ class RouterService {
       else this.set({ rebooting: false });
     };
     window.setTimeout(check, 20_000);
-    return true;
   }
 
   // ---------------------------------------------------------------------------

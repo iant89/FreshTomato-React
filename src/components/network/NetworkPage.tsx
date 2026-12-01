@@ -13,6 +13,8 @@ import { Toggle } from '../common/Toggle';
 import { PortsCard } from './PortsCard';
 import { PortForwardCard } from './PortForwardCard';
 import { StaticLeasesCard } from './StaticLeasesCard';
+import { StaticRoutesCard } from './StaticRoutesCard';
+import { LanAddressCard } from './LanAddressCard';
 import { FirewallCard } from './FirewallCard';
 
 type DnsMode = 'isp' | 'cloudflare' | 'google' | 'quad9' | 'custom';
@@ -100,6 +102,8 @@ export function NetworkPage() {
 
       {advanced && <PortForwardCard />}
       {advanced && <StaticLeasesCard />}
+      {advanced && <LanAddressCard />}
+      {advanced && <StaticRoutesCard />}
       {advanced && <FirewallCard />}
 
       <div className="grid grid-2">
