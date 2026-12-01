@@ -70,3 +70,34 @@ This removes the boot hook, `/www/ext/ui` and the stored files. No reboot is nee
 3. `nvram set script_init=...` and `nvram commit` work from SSH on the target firmware build.
 4. The UI connects in same-origin mode: discovery of `_http_id`, `shell.cgi`, `tomato.cgi` writes, and `status-data.jsx`.
 5. The UI survives a reboot after install, and the uninstall leaves the router clean.
+
+## File permissions around an update
+
+`scripts/router/set-ui-permissions.sh` (run on the router) handles two runs around
+a file replacement:
+
+1. **Unlock.** The first run records the mode, owner and group of every file
+   and folder under `/www/ext/ui` into `/jffs/ft-react/`, then makes them writable.
+2. **Restore.** The second run sets the recorded paths back to their original
+   modes and owners, and lists any new files that had no record.
+
+From a computer, the deploy script does both runs around the upload:
+
+```sh
+scripts/router/deploy-to-router.sh 192.168.1.1 --keep-permissions
+```
+
+Or run it by hand:
+
+```sh
+ssh root@192.168.1.1 "sh -s -- --target /www/ext/ui --unlock" < scripts/router/set-ui-permissions.sh
+# ... replace the files ...
+ssh root@192.168.1.1 "sh -s -- --target /www/ext/ui --restore" < scripts/router/set-ui-permissions.sh
+```
+
+**Read-only filesystems.** Root ignores permission bits when writing, so this
+script only matters if the replacement runs as a non-root user or the bits are
+themselves what needs to change. If the target is on a read-only filesystem
+(squashfs, or a read-only bind mount), no `chmod` can help. The script stops
+and prints the filesystem it found. In that case, a bind mount from `/jffs` is
+the workable route, and it has to be set up again on every boot.

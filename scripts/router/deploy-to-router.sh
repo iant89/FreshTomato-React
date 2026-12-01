@@ -12,6 +12,9 @@
 #      --dest DIR     persistent folder on the router (default: /jffs/ft-react)
 #      --skip-build   reuse the existing dist/ folder
 #      --uninstall    remove the hosted UI from the router
+#      --keep-permissions
+#                     record the served files' modes before the upload and
+#                     restore them after it (see set-ui-permissions.sh)
 #
 #  Requires SSH enabled on the router (Administration > Services > SSH daemon).
 #  Installs the same files again on every run, so re-running is safe.
@@ -29,6 +32,8 @@ SSH_PORT="22"
 DEST="/jffs/ft-react"
 SKIP_BUILD=0
 UNINSTALL=0
+KEEP_PERMS=0
+PERMS_TARGET="/www/ext/ui"
 while [ $# -gt 0 ]; do
   case "$1" in
     --user) SSH_USER="$2"; shift 2 ;;
@@ -36,6 +41,7 @@ while [ $# -gt 0 ]; do
     --dest) DEST="$2"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
+    --keep-permissions) KEEP_PERMS=1; shift ;;
     -h|--help) usage ;;
     *) echo "unknown option: $1" >&2; usage ;;
   esac
@@ -69,10 +75,20 @@ fi
 
 "${SSH[@]}" "cat > '$STAGE/install-hosted-ui.sh'" < "$HERE/install-hosted-ui.sh"
 
+if [ "$KEEP_PERMS" -eq 1 ] && [ "$UNINSTALL" -eq 0 ]; then
+  "${SSH[@]}" "cat > '$STAGE/set-ui-permissions.sh'" < "$HERE/set-ui-permissions.sh"
+  log "Recording modes and unlocking $PERMS_TARGET"
+  "${SSH[@]}" "sh '$STAGE/set-ui-permissions.sh' --target '$PERMS_TARGET' --unlock"
+fi
+
 if [ "$UNINSTALL" -eq 1 ]; then
   "${SSH[@]}" "sh '$STAGE/install-hosted-ui.sh' --dest '$DEST' --uninstall"
 else
   "${SSH[@]}" "sh '$STAGE/install-hosted-ui.sh' --src '$STAGE/app' --dest '$DEST'"
+  if [ "$KEEP_PERMS" -eq 1 ]; then
+    log "Restoring the recorded modes on $PERMS_TARGET"
+    "${SSH[@]}" "sh '$STAGE/set-ui-permissions.sh' --target '$PERMS_TARGET' --restore"
+  fi
 fi
 "${SSH[@]}" "rm -rf '$STAGE'"
 log "Finished. Open http://$ROUTER/ext/ui/ (verify this path on your router first)."
