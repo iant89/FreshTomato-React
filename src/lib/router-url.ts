@@ -9,8 +9,17 @@
  * the UI still works when it is hosted on the router itself.
  */
 
-/** Base path used when no address is entered (Vite dev proxy, or same-origin on the router). */
-export const DEFAULT_ROUTER_PATH = '/api/router';
+/** Path served by the Vite dev proxy (see vite.config.ts). Only meaningful under `vite` dev. */
+export const DEV_PROXY_PATH = '/api/router';
+
+/**
+ * Base used when no address is entered. In the Vite dev server that is the
+ * `/api/router` proxy. In a production build the UI is normally served by the
+ * router itself (e.g. /ext/ui/), so the empty base makes every request
+ * same-origin: `shell.cgi` becomes `/shell.cgi`, with no proxy and no CORS.
+ * Outside Vite (plain Node scripts) the dev path is kept.
+ */
+export const DEFAULT_ROUTER_PATH: string = import.meta.env?.DEV === false ? '' : DEV_PROXY_PATH;
 
 /**
  * Prefix of the dev-server proxy that forwards to `http://<address>` embedded in
@@ -55,6 +64,8 @@ const IPV6 = /^\[[0-9a-f:.]+\]$/i;
 export function resolveRouterUrl(input: string | null | undefined): string {
   const raw = (input ?? '').trim().replace(/\/+$/, '');
   if (!raw) return DEFAULT_ROUTER_PATH;
+  // A settings value saved while the dev proxy was the default means "same origin" once hosted on the router.
+  if (import.meta.env?.DEV === false && raw === DEV_PROXY_PATH) return '';
   if (/^https?:\/\//i.test(raw)) return raw;
   if (raw.startsWith('/')) return raw;
   return `http://${raw}`;
@@ -63,13 +74,15 @@ export function resolveRouterUrl(input: string | null | undefined): string {
 /** Short, human-friendly version of the address (no scheme) for badges and summaries. */
 export function displayRouterAddress(input: string | null | undefined): string {
   const base = resolveRouterUrl(input);
+  // Same-origin: the page is served by the router, so name the host it came from.
+  if (!base) return typeof window !== 'undefined' && window.location?.host ? window.location.host : 'this router';
   return base.replace(/^https?:\/\//i, '');
 }
 
 /** Returns a human-readable problem with the entered address, or null when it is usable. */
 export function validateRouterAddress(input: string): string | null {
   const raw = input.trim();
-  if (!raw) return null; // empty = dev proxy / same origin
+  if (!raw) return null; // empty = dev proxy (dev server) or same origin (router-hosted build)
   if (/\s/.test(raw)) return 'Addresses cannot contain spaces.';
 
   let rest = raw;
