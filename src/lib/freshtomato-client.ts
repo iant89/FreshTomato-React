@@ -14,6 +14,7 @@
  */
 
 import { parseNvramShow } from './nvram-inspect';
+import { parseStaticRoutes, serializeStaticRoutes, type StaticRoute } from './static-routes';
 import { parseScanResults, type ScanNetwork } from './wifi-spectrum';
 import {
   displayNvramValue,
@@ -2106,6 +2107,48 @@ export class FreshTomatoClient {
       command: `nvram set wan_proto=${update.proto} ... && service wan-restart`,
       output: 'Internet settings applied',
     };
+  }
+
+  /** Reads the static routes (`routes_static`). */
+  async listStaticRoutes(): Promise<StaticRoute[]> {
+    const values = await this.getNvramValues(['routes_static']);
+    return parseStaticRoutes(values.routes_static ?? '');
+  }
+
+  /**
+   * Replaces the whole static route table and applies it with `routing-restart`.
+   * The registry validates every route before anything is sent.
+   */
+  async setStaticRoutes(routes: StaticRoute[]): Promise<CommandResult> {
+    const raw = serializeStaticRoutes(routes);
+    await this.setNvram({ routes_static: raw }, 'routing-restart');
+    return {
+      ok: true,
+      status: 200,
+      command: 'nvram set routes_static=… && service routing-restart',
+      output: `${routes.length} static route${routes.length === 1 ? '' : 's'} applied`,
+    };
+  }
+
+  /**
+   * Writes one Dynamic DNS client slot (0–3). `value` is the packed string from
+   * buildDdnsValue(); an empty string disables the client.
+   */
+  async setDdnsClient(slot: number, value: string): Promise<CommandResult> {
+    if (!Number.isInteger(slot) || slot < 0 || slot > 3) throw new Error(`Invalid Dynamic DNS slot: ${slot}`);
+    await this.setNvram({ [`ddnsx${slot}`]: value }, 'ddns-restart');
+    return {
+      ok: true,
+      status: 200,
+      command: `nvram set ddnsx${slot}=… && service ddns-restart`,
+      output: value ? 'Dynamic DNS settings applied' : 'Dynamic DNS disabled',
+    };
+  }
+
+  /** Reads one raw Dynamic DNS client value (slot 0–3). */
+  async getDdnsClient(slot: number): Promise<string> {
+    const values = await this.getNvramValues([`ddnsx${slot}`]);
+    return values[`ddnsx${slot}`] ?? '';
   }
 
   /** Restarts a named FreshTomato service through tomato.cgi (e.g. "wan-restart"). */

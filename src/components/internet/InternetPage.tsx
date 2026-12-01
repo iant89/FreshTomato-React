@@ -11,6 +11,7 @@ import { StatusText } from '../common/Badge';
 import { Callout, Card, CardHead, PageHeader } from '../common/Card';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { PasswordField, Segmented, TextField } from '../common/Field';
+import { DdnsCard } from './DdnsCard';
 import { Link } from '../common/Link';
 import { LoadingState } from '../common/States';
 
@@ -214,6 +215,8 @@ export function InternetPage() {
           </div>
         )}
       </Card>
+
+      <DdnsCard />
 
       <Callout tone="info" icon={<Info size={16} />}>
         PPTP, L2TP and 3G/LTE connections are still available in FreshTomato’s classic web interface.

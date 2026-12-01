@@ -145,6 +145,39 @@ const rrule = (v: string) => {
   return ok;
 };
 
+/**
+ * Static routes: "dest<gateway<netmask<metric<iface<description" joined by ">".
+ * Same field order and interface names as the router's advanced-routing page.
+ */
+const ROUTE_INTERFACES = ['LAN', 'LAN1', 'LAN2', 'LAN3', 'WAN', 'WAN2', 'WAN3', 'WAN4', 'MAN', 'MAN2', 'MAN3', 'MAN4'];
+
+const staticRoutes = (v: string) => {
+  if (v === '') return ok;
+  if (v.length > 2048) return 'is longer than 2048 characters';
+  if (/[\r\n]/.test(v)) return 'must not contain line breaks';
+  for (const route of v.split('>')) {
+    const f = route.split('<');
+    if (f.length !== 6) return 'each route needs 6 "<"-separated fields (destination, gateway, netmask, metric, interface, description)';
+    const [dest, gateway, mask, metric, iface, desc] = f;
+    if (usableIpv4(dest) !== null) return `destination "${dest}" must be an IPv4 address`;
+    if (usableIpv4(gateway) !== null) return `gateway "${gateway}" must be an IPv4 address`;
+    if (netmask(mask) !== null) return `netmask "${mask}" is not a valid subnet mask`;
+    if (!/^\d+$/.test(metric) || Number(metric) > 4294967295) return 'metric must be a whole number from 0 to 4294967295';
+    if (!ROUTE_INTERFACES.includes(iface)) return `interface "${iface}" must be one of: ${ROUTE_INTERFACES.join(', ')}`;
+    if (desc.length > 50) return 'description is too long (50 characters max)';
+  }
+  return ok;
+};
+
+/** Dynamic DNS client: "provider<user:pass<host<wildcard<mx<backupmx<custom|token". */
+const ddnsClient = (v: string) => {
+  if (v === '') return ok;
+  if (v.length > 2048) return 'is longer than 2048 characters';
+  if (/[\r\n]/.test(v)) return 'must not contain line breaks';
+  if (!/^[a-z0-9-]+</.test(v) && !/^[a-z0-9-]+$/.test(v)) return 'must start with a provider code such as dyndns';
+  return ok;
+};
+
 // ---------------------------------------------------------------------------
 // Registry
 // ---------------------------------------------------------------------------
@@ -484,6 +517,39 @@ export const NVRAM_SCHEMA: NvramKeySpec[] = [
     service: 'restrict-restart',
     path: 'cgi',
     verified: true,
+  },
+
+  // ----- Static routes (Advanced > Network) -----
+  {
+    name: 'routes_static',
+    pattern: /^routes_static$/,
+    label: 'Static routes',
+    description:
+      'Routes joined by ">". Each route is destination<gateway<netmask<metric<interface<description. Interface is LAN, LAN1–LAN3, WAN, WAN2–WAN4 or MAN, MAN2–MAN4 (same names as the router UI).',
+    format: 'routes separated by ">", fields separated by "<" (max 2048 chars)',
+    validate: staticRoutes,
+    risk: 'medium',
+    impact: 'A wrong route can send traffic for a network to the wrong interface or drop it, including management traffic.',
+    service: 'routing-restart',
+    path: 'cgi',
+    verified: true,
+  },
+
+  // ----- Dynamic DNS (Basic > Dynamic DNS), one slot per client 0–3 -----
+  {
+    name: 'ddnsx<N>',
+    pattern: /^ddnsx[0-3]$/,
+    label: 'Dynamic DNS client',
+    description:
+      'provider<user:password<hostname<wildcard<mx<backup-mx<custom-url-or-token, fields separated by "<". An empty value disables the client. Fields a provider does not use are left empty.',
+    format: 'fields separated by "<" (max 2048 chars); first field is the provider code or empty',
+    validate: ddnsClient,
+    risk: 'low',
+    impact: 'A wrong provider or credentials stops dynamic DNS updates. Your public name then points to an old address.',
+    service: 'ddns-restart',
+    path: 'cgi',
+    verified: true,
+    secret: true, // the value holds the DDNS password, so it is masked everywhere
   },
 ];
 

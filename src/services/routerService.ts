@@ -32,6 +32,7 @@ import {
   type WirelessSecurityMode,
 } from '../lib/freshtomato-client';
 import type { RouterApi } from '../lib/router-api';
+import type { StaticRoute } from '../lib/static-routes';
 import { DEFAULT_ROUTER_PATH, proxyRawRouterUrl, resolveRouterUrl } from '../lib/router-url';
 import { inferDeviceType, isAlwaysRule, prettifyRuleName, ruleTargets, toFriendlyError } from './format';
 import type {
@@ -841,6 +842,41 @@ class RouterService {
     } catch {
       return null;
     }
+  }
+
+  async getStaticRoutes(): Promise<StaticRoute[] | null> {
+    try {
+      return await this.api.listStaticRoutes();
+    } catch {
+      return null;
+    }
+  }
+
+  async saveStaticRoutes(routes: StaticRoute[]): Promise<boolean> {
+    const res = await this.run(() => this.api.setStaticRoutes(routes), {
+      success: 'Static routes applied',
+      errorTitle: 'Couldn’t save static routes',
+      pending: ['network', `${routes.length} static route${routes.length === 1 ? '' : 's'}`],
+    });
+    return Boolean(res);
+  }
+
+  /** Reads one Dynamic DNS client slot (0–3) as the raw packed value. */
+  async getDdnsClient(slot: number): Promise<string | null> {
+    try {
+      return await this.api.getDdnsClient(slot);
+    } catch {
+      return null;
+    }
+  }
+
+  async saveDdnsClient(slot: number, value: string): Promise<boolean> {
+    const res = await this.run(() => this.api.setDdnsClient(slot, value), {
+      success: value ? 'Dynamic DNS settings applied' : 'Dynamic DNS disabled',
+      errorTitle: 'Couldn’t save Dynamic DNS settings',
+      pending: ['internet', value ? 'Dynamic DNS' : 'Dynamic DNS off'],
+    });
+    return Boolean(res);
   }
 
   async getPortForwards(): Promise<PortForwardRule[] | null> {
