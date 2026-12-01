@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Info, Network, Server, Shield } from 'lucide-react';
 import { isValidIpv4 } from '../../lib/freshtomato-client';
+import { useUi } from '../../app/ui';
 import { useLan } from '../../hooks/useLan';
 import { useRouterState } from '../../hooks/useRouter';
 import { formatLease } from '../../services/format';
@@ -10,6 +11,9 @@ import { SelectField, TextField } from '../common/Field';
 import { ErrorState, LoadingState } from '../common/States';
 import { Toggle } from '../common/Toggle';
 import { PortsCard } from './PortsCard';
+import { PortForwardCard } from './PortForwardCard';
+import { StaticLeasesCard } from './StaticLeasesCard';
+import { FirewallCard } from './FirewallCard';
 
 type DnsMode = 'isp' | 'cloudflare' | 'google' | 'quad9' | 'custom';
 
@@ -36,6 +40,7 @@ function sameSubnet(a: string, b: string, mask: string) {
 
 export function NetworkPage() {
   const { lan, state, refresh, save } = useLan();
+  const advanced = useUi((s) => s.advanced);
   const system = useRouterState((s) => s.system);
 
   const [dhcp, setDhcp] = useState({ enabled: true, start: '', end: '', lease: 1440 });
@@ -92,6 +97,10 @@ export function NetworkPage() {
       <PageHeader title="Network" desc="Local network, DHCP and DNS." />
 
       <PortsCard />
+
+      {advanced && <PortForwardCard />}
+      {advanced && <StaticLeasesCard />}
+      {advanced && <FirewallCard />}
 
       <div className="grid grid-2">
         <Card>
@@ -173,7 +182,7 @@ export function NetworkPage() {
             <Toggle label="DHCP Server" checked={dhcp.enabled} onChange={(v) => setDhcp((d) => ({ ...d, enabled: v }))} showState />
           </div>
         </div>
-        {dhcp.enabled && (
+        {dhcp.enabled && advanced && (
           <div className="form-grid mt-12">
             <TextField label="Starting Address" value={dhcp.start} onChange={(e) => setDhcp((d) => ({ ...d, start: e.target.value }))} error={dhcpErrors.start} inputMode="decimal" />
             <TextField label="Ending Address" value={dhcp.end} onChange={(e) => setDhcp((d) => ({ ...d, end: e.target.value }))} error={dhcpErrors.end} inputMode="decimal" />

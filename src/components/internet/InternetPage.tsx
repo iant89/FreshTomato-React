@@ -5,6 +5,7 @@ import { isValidIpv4 } from '../../lib/freshtomato-client';
 import { useAction, useRouter } from '../../hooks/useRouter';
 import { useRouterStatus } from '../../hooks/useRouterStatus';
 import { useWifi } from '../../hooks/useWifi';
+import { useUi } from '../../app/ui';
 import { Button } from '../common/Button';
 import { StatusText } from '../common/Badge';
 import { Callout, Card, CardHead, PageHeader } from '../common/Card';
@@ -30,6 +31,7 @@ export function InternetPage() {
   const { service, status } = useRouter();
   const { wan, internetUp, live } = useRouterStatus();
   const { staRadio } = useWifi();
+  const advanced = useUi((s) => s.advanced);
   const [reconnect, reconnecting] = useAction(() => service.reconnectWan());
 
   const current: ConnType = staRadio ? 'sta' : ((wan?.proto as ConnType) ?? 'dhcp');
@@ -38,8 +40,16 @@ export function InternetPage() {
 
   const [form, setForm] = useState({ ipaddr: '', netmask: '255.255.255.0', gateway: '', dns: '', pppUser: '', pppPass: '' });
   useEffect(() => {
-    if (wan) setForm((f) => ({ ...f, ipaddr: wan.proto === 'static' ? wan.ipaddr : f.ipaddr, netmask: wan.netmask || f.netmask, gateway: wan.proto === 'static' ? wan.gateway : f.gateway }));
-  }, [wan?.proto]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (wan) {
+      setForm((f) => ({
+        ...f,
+        ipaddr: wan.proto === 'static' ? wan.ipaddr : f.ipaddr,
+        netmask: wan.netmask || f.netmask,
+        gateway: wan.proto === 'static' ? wan.gateway : f.gateway,
+        dns: wan.dns?.length ? wan.dns.join(' ') : f.dns,
+      }));
+    }
+  }, [wan?.proto]);
 
   const [confirm, setConfirm] = useState(false);
 
@@ -68,7 +78,11 @@ export function InternetPage() {
   }
 
   const set = (k: keyof typeof form) => (e: ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const dirty = type !== current || type === 'static' || type === 'pppoe' || Boolean(form.dns.trim());
+  const dirty =
+    type !== current ||
+    (type === 'static' && (form.ipaddr !== (wan?.ipaddr || '') || form.netmask !== (wan?.netmask || '255.255.255.0') || form.gateway !== (wan?.gateway || ''))) ||
+    (type === 'pppoe' && Boolean(form.pppUser.trim() || form.pppPass)) ||
+    Boolean(form.dns.trim());
   const canApply = type !== 'sta' && Object.keys(errors).length === 0 && dirty;
 
   return (
@@ -137,7 +151,7 @@ export function InternetPage() {
           onChange={setType}
           options={[
             { value: 'dhcp', label: 'DHCP' },
-            { value: 'static', label: 'Static' },
+            ...(advanced || current === 'static' ? [{ value: 'static' as ConnType, label: 'Static' }] : []),
             { value: 'pppoe', label: 'PPPoE' },
             { value: 'sta', label: 'Wireless Client' },
           ]}

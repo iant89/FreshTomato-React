@@ -102,6 +102,10 @@ export interface RadioInfo {
   securityMode?: WirelessSecurityMode | string;
   /** Configured passphrase (only ever shown on explicit request in the UI) */
   wpaKey?: string;
+  /** WPA cipher: aes, tkip, or tkip+aes */
+  crypto?: 'aes' | 'tkip' | 'tkip+aes';
+  /** Transmit power from wlX_txpwr, as stored in NVRAM (units not confirmed) */
+  txPower?: string;
   /** Channel width from wlX_nbw_cap (0=20, 1=40, 3=80 MHz) */
   bandwidth?: 20 | 40 | 80;
   /** 40 MHz control sideband (wlX_nctrlsb) */
@@ -113,6 +117,10 @@ export interface ChannelOptions {
   channels: string[];
   /** false when the driver list could not be read (caller should fall back carefully) */
   fromDriver: boolean;
+}
+
+function bandwidthToCap(bandwidth: 20 | 40 | 80): string {
+  return bandwidth === 20 ? '0' : bandwidth === 40 ? '1' : '3';
 }
 
 function bandwidthFromCap(cap?: string): 20 | 40 | 80 | undefined {
@@ -145,6 +153,67 @@ export interface RadioConfigUpdate {
   channel?: string;
   securityMode?: WirelessSecurityMode;
   wpaKey?: string;
+  crypto?: 'aes' | 'tkip' | 'tkip+aes';
+  bandwidth?: 20 | 40 | 80;
+}
+
+export interface PortForwardRule {
+  enabled: boolean;
+  /** Protocol code as stored: 1 = TCP, 2 = UDP, 3 = both (inferred from the sample NVRAM, not yet confirmed) */
+  protocol: '1' | '2' | '3' | string;
+  sourceRange: string;
+  externalPort: string;
+  internalPort: string;
+  internalIp: string;
+  description: string;
+}
+
+/** Parses NVRAM `portforward`: rules are "enabled<proto<src<ext<int<ip<desc" joined by ">". */
+export function parsePortForwardRules(raw: string): PortForwardRule[] {
+  return raw
+    .split('>')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const [enabled, protocol, sourceRange, externalPort, internalPort, internalIp, description = ''] = entry.split('<');
+      return {
+        enabled: enabled === '1',
+        protocol,
+        sourceRange,
+        externalPort,
+        internalPort,
+        internalIp,
+        description,
+      };
+    });
+}
+
+export interface FirewallSettings {
+  dmzEnabled: boolean;
+  dmzHost: string;
+  /** Whether the router blocks WAN access (block_wan) */
+  blockWan: boolean;
+  /** Per-radio MAC filter mode: disabled, allow or deny */
+  macModes: string[];
+}
+
+export interface StaticLease {
+  mac: string;
+  ip: string;
+  name: string;
+  enabled: boolean;
+}
+
+/** Parses NVRAM `dhcpd_static`: reservations are "MAC<IP<name<enabled" joined by ">". */
+export function parseStaticLeases(raw: string): StaticLease[] {
+  return raw
+    .split('>')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const [mac, ip, name = '', enabled = '1'] = entry.split('<');
+      return { mac, ip, name, enabled: enabled === '1' };
+    });
 }
 
 export interface WifiScanResult {
@@ -257,6 +326,8 @@ export interface RadioModeOptions {
   securityMode?: WirelessSecurityMode;
   /** Cipher suite (default: "aes") */
   crypto?: WirelessCrypto;
+  /** Maximum channel width in MHz */
+  bandwidth?: 20 | 40 | 80;
   /** WiFi passphrase (PSK) */
   wpaKey?: string;
   /** Fixed channel (e.g. "0" for Auto, or "6", "36", "149") */
@@ -1202,7 +1273,7 @@ export class FreshTomatoClient {
    */
   async listRadios(): Promise<RadioInfo[]> {
     const nvramRes = await this.runShell(
-      'nvram show 2>/dev/null | grep -E "^wl[0-9]+(\\.[0-9]+)?_(ifname|ssid|nband|mode|channel|security_mode|wpa_psk|nbw_cap|nctrlsb)=" || true'
+      'nvram show 2>/dev/null | grep -E "^wl[0-9]+(\\.[0-9]+)?_(ifname|ssid|nband|mode|channel|security_mode|wpa_psk|crypto|nbw_cap|nctrlsb|txpwr)=" || true'
     );
 
     const byPrefix = new Map<
@@ -1215,13 +1286,15 @@ export class FreshTomatoClient {
         channel?: string;
         security_mode?: string;
         wpa_psk?: string;
+        crypto?: string;
         nbw_cap?: string;
         nctrlsb?: string;
+        txpwr?: string;
       }
     >();
     for (const line of nvramRes.output.split(/\r?\n/)) {
       const m = line.match(
-        /^(wl\d+(?:\.\d+)?)_(ifname|ssid|nband|mode|channel|security_mode|wpa_psk|nbw_cap|nctrlsb)=(.*)$/
+        /^(wl\d+(?:\.\d+)?)_(ifname|ssid|nband|mode|channel|security_mode|wpa_psk|crypto|nbw_cap|nctrlsb|txpwr)=(.*)$/
       );
       if (!m) continue;
       const [, prefix, key, value] = m;
@@ -1233,7 +1306,9 @@ export class FreshTomatoClient {
       if (key === 'channel') entry.channel = value.trim();
       if (key === 'security_mode') entry.security_mode = value.trim();
       if (key === 'wpa_psk') entry.wpa_psk = value;
+      if (key === 'crypto') entry.crypto = value.trim();
       if (key === 'nbw_cap') entry.nbw_cap = value.trim();
+      if (key === 'txpwr') entry.txpwr = value.trim();
       if (key === 'nctrlsb') entry.nctrlsb = value.trim();
       byPrefix.set(prefix, entry);
     }
@@ -1264,6 +1339,8 @@ export class FreshTomatoClient {
         channel: meta.channel ?? byPrefix.get(parentPrefix)?.channel ?? '0',
         securityMode: meta.security_mode ?? 'disabled',
         wpaKey: meta.wpa_psk ?? '',
+        crypto: (meta.crypto ?? byPrefix.get(parentPrefix)?.crypto ?? 'aes') as 'aes' | 'tkip' | 'tkip+aes',
+        txPower: meta.txpwr ?? byPrefix.get(parentPrefix)?.txpwr,
         bandwidth: bandwidthFromCap(meta.nbw_cap ?? byPrefix.get(parentPrefix)?.nbw_cap),
         sideband: (meta.nctrlsb ?? byPrefix.get(parentPrefix)?.nctrlsb) === 'upper' ? 'upper' : 'lower',
       });
@@ -1359,6 +1436,9 @@ export class FreshTomatoClient {
       vars[`${prefix}_crypto`] = options.crypto;
     } else if (secMode && secMode !== 'disabled') {
       vars[`${prefix}_crypto`] = 'aes';
+    }
+    if (options.bandwidth) {
+      vars[`${prefix}_nbw_cap`] = bandwidthToCap(options.bandwidth);
     }
     if (options.wpaKey !== undefined) {
       vars[`${prefix}_wpa_psk`] = options.wpaKey;
@@ -1467,7 +1547,12 @@ export class FreshTomatoClient {
     if (cfg.channel !== undefined) vars[`${prefix}_channel`] = String(cfg.channel);
     if (cfg.securityMode !== undefined) {
       vars[`${prefix}_security_mode`] = cfg.securityMode;
-      vars[`${prefix}_crypto`] = 'aes';
+    }
+    if (cfg.crypto !== undefined) {
+      vars[`${prefix}_crypto`] = cfg.crypto;
+    }
+    if (cfg.bandwidth !== undefined) {
+      vars[`${prefix}_nbw_cap`] = bandwidthToCap(cfg.bandwidth);
     }
     if (cfg.wpaKey !== undefined) vars[`${prefix}_wpa_psk`] = cfg.wpaKey;
     await this.setNvram(vars, restartService);

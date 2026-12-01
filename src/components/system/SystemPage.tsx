@@ -14,11 +14,14 @@ import { Meter } from '../common/Meter';
 import { Skeleton } from '../common/States';
 import { Toggle } from '../common/Toggle';
 import { BackupPanel } from './BackupPanel';
+import { SystemLogCard } from './SystemLogCard';
+import { useUi } from '../../app/ui';
 
 export function SystemPage() {
   const { service, settings, rebooting, status } = useRouter();
   const { system, live } = useRouterStatus();
   const [confirmReboot, setConfirmReboot] = useState(false);
+  const advanced = useUi((s) => s.advanced);
 
   useEffect(() => {
     if (status === 'connected') void service.refreshRouterInfo();
@@ -81,6 +84,8 @@ export function SystemPage() {
           </Card>
         </div>
       </div>
+
+      {advanced && <SystemLogCard />}
 
       <Card>
         <CardHead label="Configuration" icon={<Settings2 size={15} />} />

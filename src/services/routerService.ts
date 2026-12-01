@@ -18,6 +18,11 @@ import {
   type AccessRuleInput,
   type CommandResult,
   type LanConfigUpdate,
+  type PortForwardRule,
+  type FirewallSettings,
+  type StaticLease,
+  parsePortForwardRules,
+  parseStaticLeases,
   type RadioInfo,
   type RouterDevice,
   type RouterInfo,
@@ -766,7 +771,7 @@ class RouterService {
 
   async applyRadioSettings(
     radio: RadioInfo,
-    form: { mode: WirelessMode; ssid: string; channel: string; securityMode: WirelessSecurityMode; wpaKey?: string; enabled: boolean }
+    form: { mode: WirelessMode; ssid: string; channel: string; securityMode: WirelessSecurityMode; wpaKey?: string; crypto?: 'aes' | 'tkip' | 'tkip+aes'; bandwidth?: 20 | 40 | 80; enabled: boolean }
   ): Promise<boolean> {
     const label = radio.isVirtual ? radio.ssid : radio.band;
     const modeChanged = form.mode !== radio.mode;
@@ -779,6 +784,8 @@ class RouterService {
             channel: form.channel,
             securityMode: form.securityMode,
             wpaKey: form.wpaKey,
+            crypto: form.crypto,
+            bandwidth: form.bandwidth,
             enabled: form.enabled,
             commit: false,
           });
@@ -788,6 +795,8 @@ class RouterService {
             channel: form.channel,
             securityMode: form.securityMode,
             ...(form.wpaKey !== undefined ? { wpaKey: form.wpaKey } : {}),
+            ...(form.crypto !== undefined ? { crypto: form.crypto } : {}),
+            ...(form.bandwidth !== undefined ? { bandwidth: form.bandwidth } : {}),
           });
           if (form.enabled !== radio.enabled) {
             await this.api.setRadio(radio.ifname, form.enabled, radio.nvramPrefix);
@@ -801,6 +810,48 @@ class RouterService {
     return Boolean(res);
   }
 
+  /** Last lines of the system log (path from the router's log_file_path, /var/log/messages on R6400). */
+  async getSystemLog(lines = 200): Promise<string | null> {
+    try {
+      const res = await this.api.runShell(`tail -n ${Math.max(1, Math.min(500, Math.round(lines)))} /var/log/messages 2>/dev/null`, { timeoutMs: 15000 });
+      return res.output;
+    } catch {
+      return null;
+    }
+  }
+
+  async getFirewallSettings(): Promise<FirewallSettings | null> {
+    try {
+      const v = await this.api.getNvramValues(['dmz_enable', 'dmz_ipaddr', 'block_wan', 'wl0_macmode', 'wl1_macmode']);
+      return {
+        dmzEnabled: v.dmz_enable === '1',
+        dmzHost: v.dmz_ipaddr ?? '',
+        blockWan: v.block_wan === '1',
+        macModes: [v.wl0_macmode, v.wl1_macmode].filter((m): m is string => Boolean(m)),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async getStaticLeases(): Promise<StaticLease[] | null> {
+    try {
+      const values = await this.api.getNvramValues(['dhcpd_static']);
+      return parseStaticLeases(values.dhcpd_static ?? '');
+    } catch {
+      return null;
+    }
+  }
+
+  async getPortForwards(): Promise<PortForwardRule[] | null> {
+    try {
+      const values = await this.api.getNvramValues(['portforward']);
+      return parsePortForwardRules(values.portforward ?? '');
+    } catch {
+      return null;
+    }
+  }
+
   async setBandSteering(enabled: boolean): Promise<boolean> {
     const res = await this.run(() => this.api.setBandSteering(enabled), {
       success: `Band steering ${enabled ? 'enabled' : 'disabled'}`,
@@ -812,9 +863,9 @@ class RouterService {
   }
 
   /** Legal channels from the radio driver; null when unavailable (UI then falls back with a warning). */
-  async getChannelOptions(radio: RadioInfo) {
+  async getChannelOptions(radio: RadioInfo, width?: 20 | 40 | 80) {
     try {
-      const res = await this.api.getChannelOptions(radio.ifname, radio.bandwidth ?? 20, radio.sideband ?? 'lower');
+      const res = await this.api.getChannelOptions(radio.ifname, width ?? radio.bandwidth ?? 20, radio.sideband ?? 'lower');
       return res.fromDriver ? res.channels : null;
     } catch {
       return null;

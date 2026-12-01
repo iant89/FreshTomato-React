@@ -98,11 +98,6 @@ export function PendingChangesModal() {
           <Callout tone="warning" icon={<TriangleAlert size={16} />}>
             These settings are active now but will be <strong>lost on reboot</strong> until committed to flash.
           </Callout>
-          {review && (
-            <button type="button" className="btn btn--ghost btn--sm" style={{ alignSelf: 'flex-start' }} onClick={() => service.discardPendingList()}>
-              Clear this list (changes on router are kept)
-            </button>
-          )}
         </>
       )}
     </Modal>
