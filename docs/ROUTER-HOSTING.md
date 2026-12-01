@@ -101,3 +101,33 @@ themselves what needs to change. If the target is on a read-only filesystem
 (squashfs, or a read-only bind mount), no `chmod` can help. The script stops
 and prints the filesystem it found. In that case, a bind mount from `/jffs` is
 the workable route, and it has to be set up again on every boot.
+
+## Read-only target: boot-time bind mount
+
+Use this when the target is on a read-only filesystem, so the permissions
+script can't help. `scripts/router/overlay-ui.sh` seeds a writable copy on
+`/jffs`, bind-mounts it over the target, and re-applies the mount at every
+boot.
+
+Upload and set up (replace the IP and target as needed):
+
+```sh
+ssh root@192.168.1.1 "mkdir -p /jffs/ft-react && cat > /jffs/ft-react/overlay-ui.sh && sh /jffs/ft-react/overlay-ui.sh --target /www/ext/ui" < scripts/router/overlay-ui.sh
+```
+
+This copies the current folder into `/jffs/ft-react/overlay_*`, mounts it over the
+target, and adds a line tagged `# ft-react-overlay` to the Init script. The
+line goes first, so the mount is in place before the hosted-UI restore hook
+writes into the target.
+
+- Writes to the target now land on `/jffs`, so you can replace files as in
+  the permissions steps. Changes persist across reboots.
+- Remove the mount and the Init line with
+  `sh /jffs/ft-react/overlay-ui.sh --remove --target /www/ext/ui`. The overlay
+  folder on `/jffs` is kept. Delete it by hand if you don't need it.
+- The script refuses `/`, `/jffs`, `/proc`, `/sys`, `/dev` and `/tmp`. Overlaying
+  all of `/www` (`--target /www`) replaces the stock UI, so do that only once you
+  are sure.
+
+Not yet tested on hardware: the Init-script order, and whether the boot-time
+mount survives on the target firmware.
